@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { requirePermission } from '@/lib/auth';
 import { createAssetAction } from '@/lib/actions/assets';
+import { nextAssetTag } from '@/lib/settings';
 import AssetForm from '@/components/AssetForm';
 import PageHeader from '@/components/PageHeader';
 
@@ -29,7 +30,7 @@ export default async function NewAssetPage({ searchParams }: { searchParams: Pro
       <AssetForm
         models={toOpts(models)} statuses={toOpts(statuses)} suppliers={toOpts(suppliers)}
         companies={toOpts(companies)} locations={toOpts(locations)}
-        customFields={customFields} selectedModelId={selectedModelId}
+        customFields={customFields} selectedModelId={selectedModelId} suggestedTag={await nextAssetTag()}
         action={createAssetAction} basePath="/hardware/new"
       />
     </div>

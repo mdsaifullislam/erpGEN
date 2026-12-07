@@ -86,10 +86,47 @@ export function addMonths(d: Date, months: number): Date {
   return out;
 }
 
-/** Straight-line depreciated current value. */
-export function currentValue(purchaseCost: number | null, purchaseDate: Date | null, depreciationMonths: number | null): number | null {
+/** Straight-line depreciated current value, never below the depreciation floor. */
+export function currentValue(purchaseCost: number | null, purchaseDate: Date | null, depreciationMonths: number | null, floor: number | null = null): number | null {
   if (purchaseCost === null || !purchaseDate || !depreciationMonths) return purchaseCost;
   const monthsElapsed = Math.max(0, (Date.now() - purchaseDate.getTime()) / (1000 * 60 * 60 * 24 * 30.4375));
   const ratio = Math.max(0, 1 - monthsElapsed / depreciationMonths);
-  return Math.round(purchaseCost * ratio * 100) / 100;
+  const value = Math.round(purchaseCost * ratio * 100) / 100;
+  return floor !== null ? Math.max(floor, Math.min(value, purchaseCost)) : value;
+}
+
+/** Format a person's name per the Localization name-display setting. */
+export function displayName(name: string, format: string | undefined): string {
+  if (!name) return name;
+  const parts = name.trim().split(/\s+/);
+  if (parts.length < 2) return name;
+  const first = parts[0];
+  const last = parts[parts.length - 1];
+  if (format === 'last_first') return `${last}, ${parts.slice(0, -1).join(' ')}`;
+  if (format === 'first_initial_last') return `${first[0]}. ${last}`;
+  return name;
+}
+
+/** Format a number with the configured digit grouping (en-US 1,234.56 / de-DE 1.234,56). */
+export function fmtNumber(n: number, settings?: Record<string, string>): string {
+  const locale = settings?.digit_format === 'de-DE' ? 'de-DE' : 'en-US';
+  return n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function fmtMoneyWith(n: number | null | undefined, settings?: Record<string, string>, currencySymbol = '$'): string {
+  if (n === null || n === undefined) return '—';
+  return `${currencySymbol}${fmtNumber(n, settings)}`;
+}
+
+/** "3 days ago" / "in 2 days" style relative time. */
+export function relativeTime(d?: Date | string | null): string {
+  if (!d) return 'Never';
+  const date = typeof d === 'string' ? new Date(d) : d;
+  const diffMs = date.getTime() - Date.now();
+  const abs = Math.abs(diffMs);
+  const mins = Math.round(abs / 60000);
+  const hours = Math.round(abs / 3600000);
+  const days = Math.round(abs / 86400000);
+  const label = mins < 60 ? `${Math.max(mins, 1)} min` : hours < 24 ? `${hours} hr` : days < 30 ? `${days} day${days === 1 ? '' : 's'}` : `${Math.round(days / 30)} mo`;
+  return diffMs < 0 ? `${label} ago` : `in ${label}`;
 }

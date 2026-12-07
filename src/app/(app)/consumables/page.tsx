@@ -2,13 +2,15 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import { restoreConsumableAction } from '@/lib/actions/modules';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ListPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q } = await searchParams;
+export default async function ListPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string; error?: string }> }) {
+  const { q, filter, error } = await searchParams;
+  const showDeleted = filter === 'deleted';
   const items = await prisma.consumable.findMany({
-    where: q ? { name: { contains: q, mode: 'insensitive' } } : {},
+    where: { deletedAt: showDeleted ? { not: null } : null, ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}) },
     include: { category: true,  location: true },
     orderBy: { id: 'desc' },
     take: 500,
@@ -19,7 +21,14 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
         <a href="/api/export?module=consumables" className="btn btn-default">Export</a>
         <CreateButton href="/consumables/new" label="Create New" />
       </PageHeader>
+      {error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{error}</div>}
+      {showDeleted && <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm rounded px-3 py-2 mb-3">Showing deleted items — restore them here, or purge them permanently under Admin → Purge Deleted Records.</div>}
+      <div className="mb-3 flex gap-2 text-sm">
+        <a className={`btn btn-sm ${!showDeleted ? 'btn-primary' : 'btn-default'}`} href="?">All</a>
+        <a className={`btn btn-sm ${showDeleted ? 'btn-primary' : 'btn-default'}`} href="?filter=deleted">Deleted</a>
+      </div>
       <form method="get" className="mb-3 flex gap-2">
+        {showDeleted && <input type="hidden" name="filter" value="deleted" />}
         <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>
       </form>
@@ -41,14 +50,27 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
                     <td>{remaining}</td>
                     <td>{fmtMoney(i.purchaseCost)}</td>
                     <td className="whitespace-nowrap">
+                      {showDeleted ? (
+                        <form action={restoreConsumableAction.bind(null, i.id)} className="inline"><button className="btn btn-success btn-sm" type="submit">Restore</button></form>
+                      ) : (<>
                       <Link href={`/consumables/${i.id}`} className="btn btn-default btn-sm mr-1">View</Link>
                       <Link href={`/consumables/${i.id}/edit`} className="btn btn-default btn-sm">Edit</Link>
+                      </>)}
                     </td>
                   </tr>
                 );
               })}
               {items.length === 0 && <tr><td colSpan={9} className="text-center text-gray-500 py-6">No items found.</td></tr>}
             </tbody>
+            <tfoot>
+              <tr className="font-semibold bg-gray-50">
+                <td colSpan={5}>Totals ({items.length} items)</td>
+                <td>{items.reduce((s, i) => s + i.qty, 0)}</td>
+                <td>{items.reduce((s, i) => s + (i.qty - 0), 0)}</td>
+                <td>{fmtMoney(items.reduce((s, i) => s + (i.purchaseCost ?? 0) * i.qty, 0))}</td>
+                <td></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>

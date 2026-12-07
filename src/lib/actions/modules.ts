@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { randomBytes, createHash } from 'crypto';
 import { prisma } from '../prisma';
-import { requirePermission, getCurrentUser, hashPassword } from '../auth';
+import { requirePermission, getCurrentUser, hashPassword, hasPermission } from '../auth';
 import { logAction } from '../log';
 import { setSetting, getSettings, passwordPolicyError } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
@@ -46,6 +46,9 @@ export async function createLicenseAction(formData: FormData) {
       licensedToName: str(formData.get('licensedToName')),
       licensedToEmail: str(formData.get('licensedToEmail')),
       reassignable: formData.get('reassignable') === 'on',
+      maintained: formData.get('maintained') === 'on',
+      minQty: parseIntOrNull(formData.get('minQty')),
+      currency: str(formData.get('currency')),
       notes: str(formData.get('notes')),
     },
   });
@@ -79,6 +82,9 @@ export async function updateLicenseAction(id: number, formData: FormData) {
       licensedToName: str(formData.get('licensedToName')),
       licensedToEmail: str(formData.get('licensedToEmail')),
       reassignable: formData.get('reassignable') === 'on',
+      maintained: formData.get('maintained') === 'on',
+      minQty: parseIntOrNull(formData.get('minQty')),
+      currency: str(formData.get('currency')),
       notes: str(formData.get('notes')),
     },
   });
@@ -96,6 +102,10 @@ export async function updateLicenseAction(id: number, formData: FormData) {
 
 export async function deleteLicenseAction(id: number) {
   const user = await requirePermission('licenses.delete');
+  const assigned = await prisma.licenseSeat.count({ where: { licenseId: id, OR: [{ assignedToId: { not: null } }, { assetId: { not: null } }] } });
+  if (assigned > 0) {
+    redirect(`/licenses?error=${encodeURIComponent('You cannot delete a license with assigned seats. Unassign all seats first.')}`);
+  }
   const license = await prisma.license.findUnique({ where: { id } });
   await prisma.license.delete({ where: { id } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'License', itemId: id, itemLabel: license?.name });
@@ -131,7 +141,10 @@ export async function checkoutSeatAction(seatId: number, formData: FormData) {
 }
 
 export async function checkinSeatAction(seatId: number) {
-  const user = await requirePermission('licenses.checkout');
+  const user = await getCurrentUser();
+  if (!user || (!hasPermission(user, 'licenses.checkin') && !hasPermission(user, 'licenses.checkout'))) {
+    throw new Error('Missing permission: licenses.checkin');
+  }
   const seat = await prisma.licenseSeat.findUnique({ where: { id: seatId }, include: { license: true, assignedTo: true, asset: true } });
   if (!seat) throw new Error('Seat not found');
   await prisma.licenseSeat.update({ where: { id: seatId }, data: { assignedToId: null, assetId: null } });
@@ -158,9 +171,11 @@ function accessoryData(formData: FormData) {
     minQty: parseIntOrNull(formData.get('minQty')),
     purchaseDate: parseDate(formData.get('purchaseDate')),
     purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+    currency: str(formData.get('currency')),
     orderNumber: str(formData.get('orderNumber')),
     imageUrl: str(formData.get('imageUrl')),
     requestable: formData.get('requestable') === 'on',
+    archived: formData.get('archived') === 'on',
     notes: str(formData.get('notes')),
   };
 }
@@ -183,11 +198,23 @@ export async function updateAccessoryAction(id: number, formData: FormData) {
 
 export async function deleteAccessoryAction(id: number) {
   const user = await requirePermission('accessories.delete');
+  const open = await prisma.accessoryCheckout.count({ where: { accessoryId: id, checkedInAt: null } });
+  if (open > 0) {
+    redirect(`/accessories?error=${encodeURIComponent('You cannot delete an accessory that is currently checked out. Check in all units first.')}`);
+  }
   const a = await prisma.accessory.findUnique({ where: { id } });
-  await prisma.accessory.delete({ where: { id } });
+  await prisma.accessory.update({ where: { id }, data: { deletedAt: new Date() } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'Accessory', itemId: id, itemLabel: a?.name });
   revalidatePath('/accessories');
   redirect('/accessories');
+}
+
+export async function restoreAccessoryAction(id: number) {
+  const user = await requirePermission('accessories.delete');
+  await prisma.accessory.update({ where: { id }, data: { deletedAt: null } });
+  await logAction({ userId: user.id, actionType: 'restore', itemType: 'Accessory', itemId: id });
+  revalidatePath('/accessories');
+  redirect('/accessories?filter=deleted');
 }
 
 export async function checkoutAccessoryAction(id: number, formData: FormData) {
@@ -231,8 +258,10 @@ function componentData(formData: FormData) {
     minQty: parseIntOrNull(formData.get('minQty')),
     purchaseDate: parseDate(formData.get('purchaseDate')),
     purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+    currency: str(formData.get('currency')),
     orderNumber: str(formData.get('orderNumber')),
     imageUrl: str(formData.get('imageUrl')),
+    archived: formData.get('archived') === 'on',
     notes: str(formData.get('notes')),
   };
 }
@@ -255,11 +284,23 @@ export async function updateComponentAction(id: number, formData: FormData) {
 
 export async function deleteComponentAction(id: number) {
   const user = await requirePermission('components.delete');
+  const assigned = await prisma.componentAsset.count({ where: { componentId: id } });
+  if (assigned > 0) {
+    redirect(`/components?error=${encodeURIComponent('You cannot delete a component that is assigned to assets. Unassign it first.')}`);
+  }
   const c = await prisma.component.findUnique({ where: { id } });
-  await prisma.component.delete({ where: { id } });
+  await prisma.component.update({ where: { id }, data: { deletedAt: new Date() } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'Component', itemId: id, itemLabel: c?.name });
   revalidatePath('/components');
   redirect('/components');
+}
+
+export async function restoreComponentAction(id: number) {
+  const user = await requirePermission('components.delete');
+  await prisma.component.update({ where: { id }, data: { deletedAt: null } });
+  await logAction({ userId: user.id, actionType: 'restore', itemType: 'Component', itemId: id });
+  revalidatePath('/components');
+  redirect('/components?filter=deleted');
 }
 
 export async function assignComponentAction(id: number, formData: FormData) {
@@ -308,6 +349,7 @@ function consumableData(formData: FormData) {
     minQty: parseIntOrNull(formData.get('minQty')),
     purchaseDate: parseDate(formData.get('purchaseDate')),
     purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+    currency: str(formData.get('currency')),
     orderNumber: str(formData.get('orderNumber')),
     imageUrl: str(formData.get('imageUrl')),
     requestable: formData.get('requestable') === 'on',
@@ -334,10 +376,18 @@ export async function updateConsumableAction(id: number, formData: FormData) {
 export async function deleteConsumableAction(id: number) {
   const user = await requirePermission('consumables.delete');
   const c = await prisma.consumable.findUnique({ where: { id } });
-  await prisma.consumable.delete({ where: { id } });
+  await prisma.consumable.update({ where: { id }, data: { deletedAt: new Date() } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'Consumable', itemId: id, itemLabel: c?.name });
   revalidatePath('/consumables');
   redirect('/consumables');
+}
+
+export async function restoreConsumableAction(id: number) {
+  const user = await requirePermission('consumables.delete');
+  await prisma.consumable.update({ where: { id }, data: { deletedAt: null } });
+  await logAction({ userId: user.id, actionType: 'restore', itemType: 'Consumable', itemId: id });
+  revalidatePath('/consumables');
+  redirect('/consumables?filter=deleted');
 }
 
 export async function checkoutConsumableAction(id: number, formData: FormData) {
@@ -492,8 +542,12 @@ function maintenanceData(formData: FormData) {
     typeId: parseIntOrNull(formData.get('typeId')),
     title: str(formData.get('title')) ?? 'Maintenance',
     supplierId: parseIntOrNull(formData.get('supplierId')),
+    responsibleId: parseIntOrNull(formData.get('responsibleId')),
     startDate: parseDate(formData.get('startDate')),
+    expectedCompletion: parseDate(formData.get('expectedCompletion')),
     completionDate: parseDate(formData.get('completionDate')),
+    warrantyImprovement: formData.get('warrantyImprovement') === 'on',
+    url: str(formData.get('url')),
     cost: parseFloatOrNull(formData.get('cost')),
     notes: str(formData.get('notes')),
     repeat: repeatRaw && REPEAT_MONTHS[repeatRaw] ? repeatRaw : null,
@@ -504,6 +558,7 @@ function maintenanceData(formData: FormData) {
 async function scheduleNextOccurrence(m: {
   id: number; assetId: number; typeId: number | null; title: string; supplierId: number | null;
   cost: number | null; notes: string | null; repeat: string | null; completionDate: Date | null;
+  responsibleId?: number | null; warrantyImprovement?: boolean; url?: string | null;
 }, createdById: number) {
   if (!m.repeat || !m.completionDate) return null;
   const months = REPEAT_MONTHS[m.repeat];
@@ -519,6 +574,7 @@ async function scheduleNextOccurrence(m: {
   return prisma.maintenance.create({
     data: {
       assetId: m.assetId, typeId: m.typeId, title: m.title, supplierId: m.supplierId,
+      responsibleId: m.responsibleId ?? null, warrantyImprovement: m.warrantyImprovement ?? false, url: m.url ?? null,
       startDate: nextStart, completionDate: null, cost: m.cost, repeat: m.repeat,
       notes: [m.notes, `Recurring (${m.repeat}) — scheduled automatically after maintenance #${m.id} was completed.`].filter(Boolean).join('\n'),
       createdById,
@@ -561,6 +617,20 @@ export async function completeMaintenanceAction(id: number) {
   revalidatePath('/maintenances');
   revalidatePath('/');
   revalidatePath('/calendar');
+}
+
+export async function bulkCompleteMaintenancesAction(formData: FormData) {
+  const user = await requirePermission('maintenances.manage');
+  const ids = formData.getAll('ids').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
+  for (const id of ids) {
+    const before = await prisma.maintenance.findUnique({ where: { id } });
+    if (!before || before.completionDate) continue;
+    const m = await prisma.maintenance.update({ where: { id }, data: { completionDate: new Date() } });
+    await logAction({ userId: user.id, actionType: 'update', itemType: 'Maintenance', itemId: id, itemLabel: m.title, note: 'Marked complete (bulk)' });
+    await scheduleNextOccurrence(m, user.id);
+  }
+  revalidatePath('/maintenances');
+  redirect('/maintenances');
 }
 
 export async function deleteMaintenanceAction(id: number) {

@@ -12,9 +12,11 @@ export const ACCESSORY_FIELDS: FieldDef[] = [
   { name: 'minQty', label: 'Min QTY', type: 'number' },
   { name: 'purchaseDate', label: 'Purchase Date', type: 'date' },
   { name: 'purchaseCost', label: 'Purchase Cost', type: 'number' },
+  { name: 'currency', label: 'Currency', type: 'text', placeholder: 'USD (blank = location default)' },
   { name: 'orderNumber', label: 'Order Number', type: 'text' },
   { name: 'imageUrl', label: 'Image URL', type: 'url' },
   { name: 'requestable', label: 'Requestable', type: 'checkbox' },
+  { name: 'archived', label: 'Archived', type: 'checkbox' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
@@ -28,8 +30,10 @@ export const COMPONENT_FIELDS: FieldDef[] = [
   { name: 'minQty', label: 'Min QTY', type: 'number' },
   { name: 'purchaseDate', label: 'Purchase Date', type: 'date' },
   { name: 'purchaseCost', label: 'Purchase Cost', type: 'number' },
+  { name: 'currency', label: 'Currency', type: 'text', placeholder: 'USD (blank = location default)' },
   { name: 'orderNumber', label: 'Order Number', type: 'text' },
   { name: 'imageUrl', label: 'Image URL', type: 'url' },
+  { name: 'archived', label: 'Archived', type: 'checkbox' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];
 
@@ -46,6 +50,7 @@ export const CONSUMABLE_FIELDS: FieldDef[] = [
   { name: 'minQty', label: 'Min QTY', type: 'number' },
   { name: 'purchaseDate', label: 'Purchase Date', type: 'date' },
   { name: 'purchaseCost', label: 'Purchase Cost', type: 'number' },
+  { name: 'currency', label: 'Currency', type: 'text', placeholder: 'USD (blank = location default)' },
   { name: 'orderNumber', label: 'Order Number', type: 'text' },
   { name: 'imageUrl', label: 'Image URL', type: 'url' },
   { name: 'requestable', label: 'Requestable', type: 'checkbox' },
@@ -57,8 +62,12 @@ export const MAINTENANCE_FIELDS: FieldDef[] = [
   { name: 'typeId', label: 'Maintenance Type', type: 'select', optionsFrom: 'maintenanceType' },
   { name: 'title', label: 'Title', type: 'text', required: true },
   { name: 'supplierId', label: 'Supplier', type: 'select', optionsFrom: 'supplier' },
+  { name: 'responsibleId', label: 'Responsible Party', type: 'select', optionsFrom: 'user' },
   { name: 'startDate', label: 'Start Date', type: 'date' },
-  { name: 'completionDate', label: 'Completion Date', type: 'date' },
+  { name: 'expectedCompletion', label: 'Expected Completion Date', type: 'date' },
+  { name: 'completionDate', label: 'Completed At (setting a date marks it complete)', type: 'date' },
+  { name: 'warrantyImprovement', label: 'Warranty Improvement', type: 'checkbox' },
+  { name: 'url', label: 'URL', type: 'url' },
   {
     name: 'repeat', label: 'Repeats', type: 'select',
     options: [

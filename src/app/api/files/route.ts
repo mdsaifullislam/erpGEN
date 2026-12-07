@@ -16,12 +16,14 @@ export async function POST(req: Request) {
   }
   const assetIdRaw = form?.get('assetId');
   const assetId = assetIdRaw ? parseInt(String(assetIdRaw), 10) : null;
+  const maintenanceIdRaw = form?.get('maintenanceId');
+  const maintenanceId = maintenanceIdRaw ? parseInt(String(maintenanceIdRaw), 10) : null;
   if (assetId) {
     const asset = await prisma.asset.findUnique({ where: { id: assetId } });
     if (!asset) return Response.json({ status: 'error', messages: 'Asset not found' }, { status: 404 });
   }
   try {
-    const saved = await storeFile(file, { assetId, uploadedById: uid });
+    const saved = await storeFile(file, { assetId, maintenanceId, uploadedById: uid });
     if (assetId) {
       const asset = await prisma.asset.findUnique({ where: { id: assetId } });
       await logAction({

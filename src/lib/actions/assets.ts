@@ -1,9 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { randomUUID } from 'crypto';
 import { redirect } from 'next/navigation';
 import { prisma } from '../prisma';
-import { requirePermission, getCurrentUser } from '../auth';
+import { requirePermission, getCurrentUser, hasPermission } from '../auth';
 import { logAction } from '../log';
 import { nextAssetTag, getSettings } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str, addMonths } from '../utils';
@@ -40,6 +41,47 @@ async function readyStatusId(): Promise<number | null> {
   return any?.id ?? null;
 }
 
+const CF_FORMATS: Record<string, { test: (v: string) => boolean; label: string }> = {
+  EMAIL: { test: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), label: 'a valid email address' },
+  URL: { test: (v) => { try { new URL(v); return true; } catch { return false; } }, label: 'a valid URL' },
+  DATE: { test: (v) => !Number.isNaN(new Date(v).getTime()), label: 'a valid date' },
+  NUMERIC: { test: (v) => !Number.isNaN(Number(v)), label: 'a number' },
+  BOOLEAN: { test: (v) => ['0', '1', 'true', 'false'].includes(v.toLowerCase()), label: '0 or 1' },
+  IP: { test: (v) => /^(\d{1,3}\.){3}\d{1,3}$/.test(v) || v.includes(':'), label: 'an IP address' },
+  IPV4: { test: (v) => /^(\d{1,3}\.){3}\d{1,3}$/.test(v), label: 'an IPv4 address' },
+  IPV6: { test: (v) => v.includes(':'), label: 'an IPv6 address' },
+  MAC: { test: (v) => /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(v), label: 'a MAC address' },
+  ALPHA: { test: (v) => /^[A-Za-z ]+$/.test(v), label: 'letters only' },
+  'ALPHA-DASH': { test: (v) => /^[A-Za-z0-9_-]+$/.test(v), label: 'letters, numbers, dashes or underscores' },
+  'ALPHA-NUM': { test: (v) => /^[A-Za-z0-9 ]+$/.test(v), label: 'letters and numbers' },
+};
+
+/** Validate custom-field values against the model fieldset's formats / required / unique rules (Snipe-IT parity). */
+async function validateCustomFields(modelId: number, values: Record<string, string>, excludeAssetId?: number) {
+  const model = await prisma.assetModel.findUnique({ where: { id: modelId }, include: { fieldset: { include: { fields: true } } } });
+  for (const f of model?.fieldset?.fields ?? []) {
+    const v = (values[f.name] ?? '').trim();
+    if (f.required && !v) throw new Error(`Custom field "${f.name}" is required.`);
+    if (!v) continue;
+    const fmt = (f.format ?? '').toUpperCase();
+    if (fmt === 'LIST') {
+      const options = (f.fieldValues ?? '').split('\n').map((o) => o.trim()).filter(Boolean);
+      if (options.length && !options.includes(v)) throw new Error(`Custom field "${f.name}" must be one of: ${options.join(', ')}.`);
+    } else if (fmt && CF_FORMATS[fmt] && !CF_FORMATS[fmt].test(v)) {
+      throw new Error(`Custom field "${f.name}" must be ${CF_FORMATS[fmt].label}.`);
+    }
+    if (f.isUnique) {
+      const others = await prisma.asset.findMany({
+        where: { deletedAt: null, ...(excludeAssetId ? { id: { not: excludeAssetId } } : {}) },
+        select: { customFields: true, assetTag: true },
+        take: 5000,
+      });
+      const clash = others.find((a) => ((a.customFields as Record<string, string>) ?? {})[f.name] === v);
+      if (clash) throw new Error(`Custom field "${f.name}" must be unique — "${v}" is already used by ${clash.assetTag}.`);
+    }
+  }
+}
+
 function collectCustomFields(formData: FormData): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of formData.entries()) {
@@ -72,6 +114,7 @@ export async function createAssetAction(formData: FormData) {
   const modelId = parseIntOrNull(formData.get('modelId'));
   const statusId = parseIntOrNull(formData.get('statusId'));
   if (!modelId || !statusId) throw new Error('Model and status are required');
+  await validateCustomFields(modelId, collectCustomFields(formData));
   const tag = str(formData.get('assetTag')) ?? (await nextAssetTag());
   const serialWarning = await guardAssetDuplicates(tag, str(formData.get('serial')));
   const settings = await getSettings();
@@ -93,6 +136,8 @@ export async function createAssetAction(formData: FormData) {
       imageUrl: str(formData.get('imageUrl')),
       requestable: formData.get('requestable') === 'on',
       notes: str(formData.get('notes')),
+      byod: formData.get('byod') === 'on',
+      uuid: randomUUID(),
       customFields: collectCustomFields(formData),
       nextAuditDate: purchaseDate ? addMonths(new Date(), parseInt(settings.audit_interval_months || '12', 10)) : null,
       createdById: user.id,
@@ -117,6 +162,7 @@ export async function updateAssetAction(id: number, formData: FormData) {
   if (newTag) await guardAssetDuplicates(newTag, null, id);
   const existing = await prisma.asset.findUnique({ where: { id } });
   const prevCustom = (existing?.customFields as Record<string, string>) ?? {};
+  await validateCustomFields(modelId, { ...prevCustom, ...collectCustomFields(formData) }, id);
   const asset = await prisma.asset.update({
     where: { id },
     data: {
@@ -134,6 +180,7 @@ export async function updateAssetAction(id: number, formData: FormData) {
       warrantyMonths: parseIntOrNull(formData.get('warrantyMonths')),
       imageUrl: str(formData.get('imageUrl')),
       requestable: formData.get('requestable') === 'on',
+      byod: formData.get('byod') === 'on',
       notes: str(formData.get('notes')),
       customFields: { ...prevCustom, ...collectCustomFields(formData) },
     },
@@ -298,7 +345,10 @@ export async function checkinAssetAction(id: number, formData: FormData) {
 }
 
 export async function auditAssetAction(id: number, formData: FormData) {
-  const user = await requirePermission('assets.edit');
+  const user = await getCurrentUser();
+  if (!user || (!hasPermission(user, 'assets.audit') && !hasPermission(user, 'assets.edit'))) {
+    throw new Error('Missing permission: assets.audit');
+  }
   const settings = await getSettings();
   const months = parseInt(settings.audit_interval_months || '12', 10);
   const now = new Date();
@@ -307,6 +357,16 @@ export async function auditAssetAction(id: number, formData: FormData) {
   await logAction({ userId: user.id, actionType: 'audit', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, note: str(formData.get('note')) });
   revalidatePath('/hardware');
   redirect(`/hardware/${id}`);
+}
+
+export async function addAssetNoteAction(id: number, formData: FormData) {
+  const user = await requirePermission('assets.edit');
+  const note = str(formData.get('note'));
+  if (!note) redirect(`/hardware/${id}?tab=notes`);
+  const asset = await prisma.asset.findUnique({ where: { id }, select: { name: true, assetTag: true } });
+  await logAction({ userId: user.id, actionType: 'note', itemType: 'Asset', itemId: id, itemLabel: asset ? `${asset.name} (${asset.assetTag})` : undefined, note: note! });
+  revalidatePath(`/hardware/${id}`);
+  redirect(`/hardware/${id}?tab=notes`);
 }
 
 function parseIds(formData: FormData): number[] {

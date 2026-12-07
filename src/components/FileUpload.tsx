@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 
 export interface FileRow { id: number; filename: string; sizeLabel: string; uploadedByName: string | null; createdAtLabel: string }
 
-export default function FileUpload({ assetId, files }: { assetId: number; files: FileRow[] }) {
+export default function FileUpload({ assetId, maintenanceId, files }: { assetId?: number; maintenanceId?: number; files: FileRow[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -19,7 +19,8 @@ export default function FileUpload({ assetId, files }: { assetId: number; files:
     try {
       const form = new FormData();
       form.append('file', file);
-      form.append('assetId', String(assetId));
+      if (assetId) form.append('assetId', String(assetId));
+      if (maintenanceId) form.append('maintenanceId', String(maintenanceId));
       const res = await fetch('/api/files', { method: 'POST', body: form });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.messages ?? `Upload failed (${res.status})`);

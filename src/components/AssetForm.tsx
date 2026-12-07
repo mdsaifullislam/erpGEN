@@ -15,13 +15,14 @@ export interface CField {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export default function AssetForm({ asset, models, statuses, suppliers, companies, locations, customFields, selectedModelId, action, basePath }: {
+export default function AssetForm({ asset, models, statuses, suppliers, companies, locations, customFields, selectedModelId, action, basePath, suggestedTag }: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   asset?: any;
   models: Opt[]; statuses: Opt[]; suppliers: Opt[]; companies: Opt[]; locations: Opt[];
   customFields: CField[];
   selectedModelId: string;
   action: (formData: FormData) => Promise<void>;
+  suggestedTag?: string;
   basePath: string;
 }) {
   const router = useRouter();
@@ -35,7 +36,7 @@ export default function AssetForm({ asset, models, statuses, suppliers, companie
         </div>
         <div>
           <label className="label">Asset Tag {asset ? '*' : '(blank = auto-generate)'}</label>
-          <input name="assetTag" className="input" defaultValue={asset?.assetTag ?? ''} required={!!asset} />
+          <input name="assetTag" className="input" defaultValue={asset?.assetTag ?? suggestedTag ?? ''} required={!!asset} />
           <DuplicateHint kind="assetTag" fieldName="assetTag" excludeId={asset?.id} label="This asset tag" level="error" />
         </div>
         <div>
@@ -111,6 +112,9 @@ export default function AssetForm({ asset, models, statuses, suppliers, companie
         </div>
         <label className="flex items-center gap-2 text-sm font-medium text-gray-700 pt-6">
           <input type="checkbox" name="requestable" className="h-4 w-4" defaultChecked={!!asset?.requestable} /> Requestable
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+          <input type="checkbox" name="byod" className="h-4 w-4" defaultChecked={!!asset?.byod} /> BYOD (employee-owned device)
         </label>
         <div className="md:col-span-2">
           <label className="label">Notes</label>

@@ -5,8 +5,8 @@ import PageHeader, { CreateButton } from '@/components/PageHeader';
 
 export const dynamic = 'force-dynamic';
 
-export default async function LicensesPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q } = await searchParams;
+export default async function LicensesPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string }> }) {
+  const { q, error } = await searchParams;
   const licenses = await prisma.license.findMany({
     where: q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { productKey: { contains: q, mode: 'insensitive' } }] } : {},
     include: { manufacturer: true, category: true, licenseSeats: true },
@@ -19,6 +19,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
         <a href="/api/export?module=licenses" className="btn btn-default">Export</a>
         <CreateButton href="/licenses/new" label="Create New" />
       </PageHeader>
+      {error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{error}</div>}
       <form method="get" className="mb-3 flex gap-2">
         <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>
@@ -53,6 +54,14 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
               })}
               {licenses.length === 0 && <tr><td colSpan={8} className="text-center text-gray-500 py-6">No licenses found.</td></tr>}
             </tbody>
+            <tfoot>
+              <tr className="font-semibold bg-gray-50">
+                <td colSpan={4}>Totals ({licenses.length} licenses)</td>
+                <td>{licenses.reduce((s, l) => s + l.seats, 0)}</td>
+                <td>{licenses.reduce((s, l) => s + (l.seats - l.licenseSeats.filter((x) => x.assetId || x.assignedToId).length), 0)}</td>
+                <td></td><td></td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>

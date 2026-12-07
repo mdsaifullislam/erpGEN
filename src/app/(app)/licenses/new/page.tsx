@@ -33,6 +33,9 @@ export default async function NewLicensePage() {
     { name: 'licensedToName', label: 'Licensed To Name', type: 'text' },
     { name: 'licensedToEmail', label: 'Licensed To Email', type: 'email' },
     { name: 'reassignable', label: 'Reassignable', type: 'checkbox' },
+    { name: 'maintained', label: 'Maintained', type: 'checkbox' },
+    { name: 'minQty', label: 'Min QTY (warn when free seats at/below)', type: 'number' },
+    { name: 'currency', label: 'Currency', type: 'text', placeholder: 'USD' },
     { name: 'notes', label: 'Notes', type: 'textarea' },
   ];
   return (

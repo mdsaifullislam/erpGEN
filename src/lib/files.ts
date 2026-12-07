@@ -3,7 +3,7 @@ import { prisma } from './prisma';
 export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 /** Store an uploaded file's bytes in the database (survives ephemeral filesystems). */
-export async function storeFile(file: File, opts: { assetId?: number | null; uploadedById?: number | null }) {
+export async function storeFile(file: File, opts: { assetId?: number | null; maintenanceId?: number | null; uploadedById?: number | null }) {
   if (file.size === 0) throw new Error('Empty file');
   if (file.size > MAX_FILE_SIZE) throw new Error('File is larger than 10 MB');
   const buf = Buffer.from(await file.arrayBuffer());
@@ -14,6 +14,7 @@ export async function storeFile(file: File, opts: { assetId?: number | null; upl
       size: file.size,
       data: buf,
       assetId: opts.assetId ?? null,
+      maintenanceId: opts.maintenanceId ?? null,
       uploadedById: opts.uploadedById ?? null,
     },
   });
