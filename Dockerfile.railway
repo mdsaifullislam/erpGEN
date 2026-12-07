@@ -4,7 +4,7 @@
 FROM php:8.3-cli
 
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-        git unzip libpng-dev libjpeg-dev libfreetype6-dev libzip-dev libicu-dev \
+        git unzip libcurl4-openssl-dev libpng-dev libjpeg-dev libfreetype6-dev libzip-dev libicu-dev \
         libxml2-dev libonig-dev default-mysql-client ca-certificates \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" bcmath curl exif fileinfo gd intl mbstring pdo_mysql xml zip \
