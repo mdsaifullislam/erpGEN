@@ -25,6 +25,10 @@ const SEV_DOT: Record<NotificationItem['severity'], string> = {
 
 export default function TopBar({
   siteName,
+  logoUrl,
+  supportUrl,
+  darkMode,
+  toggleDarkModeAction,
   userName,
   userRole,
   userId,
@@ -32,6 +36,10 @@ export default function TopBar({
   logoutAction,
 }: {
   siteName: string;
+  logoUrl?: string;
+  supportUrl?: string;
+  darkMode?: boolean;
+  toggleDarkModeAction?: () => Promise<void>;
   userName: string;
   userRole: string;
   userId: number;
@@ -52,9 +60,12 @@ export default function TopBar({
       >
         ☰
       </button>
-      <Link href="/" className="font-bold text-lg tracking-tight whitespace-nowrap">
-        {siteName}
+      <Link href="/" className="font-bold text-lg tracking-tight whitespace-nowrap flex items-center gap-2">
+        {logoUrl ? <img src={logoUrl} alt={siteName} className="h-8 object-contain" /> : siteName}
       </Link>
+      {supportUrl && (
+        <a href={supportUrl} target="_blank" rel="noreferrer" className="px-2 py-1 hover:bg-[#367fa9] rounded text-sm" title="Support">❓ Support</a>
+      )}
       <nav className="hidden xl:flex items-center gap-1 ml-2 text-[15px]">
         <Link href="/hardware" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Assets">💻</Link>
         <Link href="/licenses" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Licenses">🔑</Link>
@@ -138,6 +149,11 @@ export default function TopBar({
           <div className="absolute right-0 mt-1 w-56 bg-white text-gray-800 rounded shadow-lg py-1 text-sm z-50">
             <div className="px-4 py-2 border-b text-gray-500">{userName} ({userRole})</div>
             <Link href={`/people/${userId}`} className="block px-4 py-2 hover:bg-gray-100">View Assets</Link>
+            {toggleDarkModeAction && (
+              <form action={toggleDarkModeAction}>
+                <button type="submit" className="block w-full text-left px-4 py-2 hover:bg-gray-100">{darkMode ? '☀️ Light Mode' : '🌙 Dark Mode'}</button>
+              </form>
+            )}
             <Link href="/account/requests" className="block px-4 py-2 hover:bg-gray-100">Requested Assets</Link>
             <Link href="/account/accept" className="block px-4 py-2 hover:bg-gray-100">Accept Items</Link>
             <Link href="/account/profile" className="block px-4 py-2 hover:bg-gray-100">Edit Profile</Link>

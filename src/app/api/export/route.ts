@@ -58,6 +58,42 @@ export async function GET(req: NextRequest) {
     ]);
   }
 
+  if (module_ === 'custom-components' || module_ === 'custom-consumables') {
+    const isComp = module_ === 'custom-components';
+    const category = req.nextUrl.searchParams.get('category');
+    const location = req.nextUrl.searchParams.get('location');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const where: any = { deletedAt: null };
+    if (category) where.categoryId = parseInt(category, 10);
+    if (location) where.locationId = parseInt(location, 10);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: any[] = isComp
+      ? await prisma.component.findMany({ where, include: { category: true, location: true, company: true, assets: true }, orderBy: { id: 'asc' }, take: 5000 })
+      : await prisma.consumable.findMany({ where, include: { category: true, location: true, company: true, supplier: true }, orderBy: { id: 'asc' }, take: 5000 });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const allCols: Record<string, { label: string; get: (x: any) => string | number | null }> = {
+      name: { label: 'Name', get: (x) => x.name },
+      serial: { label: 'Serial', get: (x) => x.serial ?? '' },
+      itemNo: { label: 'Item No.', get: (x) => x.itemNo ?? '' },
+      category: { label: 'Category', get: (x) => x.category?.name ?? '' },
+      location: { label: 'Location', get: (x) => x.location?.name ?? '' },
+      company: { label: 'Company', get: (x) => x.company?.name ?? '' },
+      supplier: { label: 'Supplier', get: (x) => x.supplier?.name ?? '' },
+      qty: { label: 'Qty Total', get: (x) => x.qty },
+      remaining: { label: 'Remaining', get: (x) => (isComp ? x.qty - (x.assets ?? []).reduce((t: number, a: { qty: number }) => t + a.qty, 0) : x.qty) },
+      minQty: { label: 'Min Qty', get: (x) => x.minQty },
+      purchaseCost: { label: 'Purchase Cost', get: (x) => x.purchaseCost },
+      purchaseDate: { label: 'Purchase Date', get: (x) => fmtDate(x.purchaseDate) },
+      orderNumber: { label: 'Order Number', get: (x) => x.orderNumber ?? '' },
+    };
+    const requested = (req.nextUrl.searchParams.get('cols') ?? '').split(',').filter((c) => allCols[c]);
+    const cols = requested.length ? requested : Object.keys(allCols);
+    return csvResponse(isComp ? 'components.csv' : 'consumables.csv', [
+      cols.map((c) => allCols[c].label),
+      ...items.map((x) => cols.map((c) => allCols[c].get(x))),
+    ]);
+  }
+
   if (module_ === 'licenses') {
     const licenses = await prisma.license.findMany({ include: { manufacturer: true, category: true, licenseSeats: true }, orderBy: { id: 'asc' } });
     return csvResponse('licenses.csv', [

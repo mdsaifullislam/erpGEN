@@ -36,6 +36,8 @@ export default async function RequestablePage() {
                     <input type="hidden" name="itemName" value={i.name} />
                     <input name="qty" type="number" defaultValue={1} min={1} className="input !w-20 !py-1" />
                     <input name="note" placeholder="Note" className="input !w-48 !py-1" />
+                    <input name="startDate" type="date" className="input !w-40 !py-1" title="Requested start date" />
+                    <input name="endDate" type="date" className="input !w-40 !py-1" title="Requested end date" />
                     <button className="btn btn-primary btn-sm" type="submit">Request</button>
                   </form>
                 </td>

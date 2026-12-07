@@ -46,9 +46,34 @@ async function main() {
 
   // Groups
   const groupsData = [
-    { name: 'IT Admins', permissions: ['assets.create', 'assets.update', 'assets.delete', 'assets.checkout', 'assets.checkin', 'licenses.manage', 'accessories.manage', 'components.manage', 'consumables.manage', 'kits.manage', 'people.manage', 'settings.manage', 'reports.view', 'import.run'] },
-    { name: 'Asset Managers', permissions: ['assets.create', 'assets.update', 'assets.checkout', 'assets.checkin', 'licenses.manage', 'accessories.manage', 'components.manage', 'consumables.manage', 'kits.manage', 'reports.view'] },
-    { name: 'View Only', permissions: ['reports.view'] },
+    {
+      name: 'IT Admins',
+      permissions: [
+        'assets.view', 'assets.create', 'assets.edit', 'assets.delete', 'assets.checkout', 'assets.checkin', 'assets.audit',
+        'licenses.view', 'licenses.create', 'licenses.edit', 'licenses.delete', 'licenses.checkout', 'licenses.checkin',
+        'accessories.view', 'accessories.create', 'accessories.edit', 'accessories.delete', 'accessories.checkout', 'accessories.checkin',
+        'components.view', 'components.create', 'components.edit', 'components.delete', 'components.checkout', 'components.checkin',
+        'consumables.view', 'consumables.create', 'consumables.edit', 'consumables.delete', 'consumables.checkout',
+        'kits.view', 'kits.create', 'kits.edit', 'kits.delete', 'kits.checkout',
+        'maintenances.view', 'maintenances.create', 'maintenances.edit', 'maintenances.delete',
+        'users.view', 'users.create', 'users.edit', 'users.delete',
+        'settings.manage', 'reports.view', 'import.run',
+      ],
+    },
+    {
+      name: 'Asset Managers',
+      permissions: [
+        'assets.view', 'assets.create', 'assets.edit', 'assets.checkout', 'assets.checkin', 'assets.audit',
+        'licenses.view', 'licenses.checkout', 'licenses.checkin',
+        'accessories.view', 'accessories.checkout', 'accessories.checkin',
+        'components.view', 'components.checkout', 'components.checkin',
+        'consumables.view', 'consumables.checkout',
+        'kits.view', 'kits.checkout',
+        'maintenances.view',
+        'reports.view',
+      ],
+    },
+    { name: 'View Only', permissions: ['reports.view', 'self.two_factor', 'self.api_tokens', 'self.view_costs'] },
   ];
   const groups = [];
   for (const g of groupsData) {
@@ -74,10 +99,11 @@ async function main() {
     prisma.company.create({ data: { name: 'Potaka Retail Ltd' } }),
   ]);
   const locations = await Promise.all([
-    prisma.location.create({ data: { name: 'Dhaka HQ', address: 'Multiplan Center, New Elephant Road', city: 'Dhaka', state: 'Dhaka', country: 'Bangladesh', zip: '1205' } }),
-    prisma.location.create({ data: { name: 'Chattogram Branch', address: 'GEC Circle', city: 'Chattogram', state: 'Chattogram', country: 'Bangladesh', zip: '4000' } }),
-    prisma.location.create({ data: { name: 'Warehouse — Tejgaon', address: 'Tejgaon Industrial Area', city: 'Dhaka', country: 'Bangladesh' } }),
+    prisma.location.create({ data: { name: 'Dhaka HQ', address: 'Multiplan Center, New Elephant Road', city: 'Dhaka', state: 'Dhaka', country: 'Bangladesh', zip: '1205', currency: 'BDT' } }),
+    prisma.location.create({ data: { name: 'Chattogram Branch', address: 'GEC Circle', city: 'Chattogram', state: 'Chattogram', country: 'Bangladesh', zip: '4000', currency: 'BDT' } }),
+    prisma.location.create({ data: { name: 'Warehouse — Tejgaon', address: 'Tejgaon Industrial Area', city: 'Dhaka', country: 'Bangladesh', currency: 'BDT' } }),
   ]);
+  await prisma.location.create({ data: { name: 'Dhaka HQ — Server Room', parentId: locations[0].id, city: 'Dhaka', country: 'Bangladesh', currency: 'BDT' } });
   const departments = await Promise.all([
     prisma.department.create({ data: { name: 'IT', notes: 'Information Technology' } }),
     prisma.department.create({ data: { name: 'Sales', locationId: locations[0].id } }),
@@ -113,6 +139,12 @@ async function main() {
         locationId: locations[locIdx].id,
         companyId: companies[0].id,
         activated: true,
+        startDate: new Date(Date.now() - (i + 3) * 90 * 86400000),
+        // Demo lifecycle: Sakib (idx 10) is offboarding soon; Rahim is VIP; Imran works remote.
+        endDate: i === 10 ? new Date(Date.now() + 45 * 86400000) : null,
+        vip: i === 0,
+        remote: i === 6,
+        autoAssignLicenses: i === 0,
       },
     });
     users.push(u);
@@ -131,11 +163,11 @@ async function main() {
   // Status labels
   const statuses = [];
   for (const st of [
-    { name: 'Ready to Deploy', type: 'deployable', color: '#00a65a', notes: 'Available for checkout' },
-    { name: 'Deployed', type: 'deployable', color: '#3c8dbc', notes: 'Checked out' },
-    { name: 'Pending', type: 'pending', color: '#f39c12', notes: 'Awaiting setup or repair' },
-    { name: 'Undeployable', type: 'undeployable', color: '#dd4b39' },
-    { name: 'Archived', type: 'archived', color: '#605ca8' },
+    { name: 'Ready to Deploy', type: 'deployable', color: '#00a65a', notes: 'Available for checkout', isDefault: true, showInNav: true },
+    { name: 'Deployed', type: 'deployable', color: '#3c8dbc', notes: 'Checked out', showInNav: true },
+    { name: 'Pending', type: 'pending', color: '#f39c12', notes: 'Awaiting setup or repair', showInNav: true },
+    { name: 'Undeployable', type: 'undeployable', color: '#dd4b39', showInNav: true },
+    { name: 'Archived', type: 'archived', color: '#605ca8', showInNav: false },
   ]) {
     statuses.push(await prisma.statusLabel.create({ data: st }));
   }
@@ -460,6 +492,16 @@ async function main() {
   const noteText = Buffer.from(`Warranty certificate for ${assets[0].name} (${assets[0].assetTag})\nCovered under standard vendor warranty.\n`, 'utf8');
   await prisma.uploadedFile.create({
     data: { filename: 'warranty-certificate.txt', mimeType: 'text/plain', size: noteText.length, data: noteText, assetId: assets[0].id, uploadedById: admin.id },
+  });
+
+  // Default label template (the label engine falls back to legacy settings when none is active).
+  await prisma.labelTemplate.create({
+    data: {
+      name: 'Default 2x1 (89x57mm)', widthMm: 89, heightMm: 57, isActive: true,
+      titleTemplate: '{COMPANY}',
+      fields: ['name', 'model', 'serial', 'tag', 'company'],
+      showQr: true, showBarcode: true, logoChoice: 'site',
+    },
   });
 
   console.log('Seed complete.');

@@ -24,6 +24,8 @@ export async function updateProfileAction(formData: FormData) {
       jobTitle: str(formData.get('jobTitle')),
       phone: str(formData.get('phone')),
       avatarUrl: str(formData.get('avatarUrl')),
+      language: str(formData.get('language')),
+      darkMode: formData.get('darkMode') === 'on',
     },
   });
   await logAction({ userId: me.id, actionType: 'update', itemType: 'User', itemId: me.id, itemLabel: me.name, note: 'Profile updated' });

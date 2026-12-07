@@ -4,6 +4,7 @@ import { getSettings } from '@/lib/settings';
 import { getAdminSection } from '@/lib/admin-sections';
 import { saveSettingsAction } from '@/lib/actions/modules';
 import { testLdapAction } from '@/lib/actions/twofactor';
+import { uploadBrandingFileAction } from '@/lib/actions/admin';
 import { updateExistingAuditDatesAction } from '@/lib/actions/admin';
 import PageHeader from '@/components/PageHeader';
 
@@ -37,6 +38,31 @@ export default async function AdminSectionPage({ params, searchParams }: { param
       )}
       {section === 'notifications' && sp.auditUpdated && (
         <div className="bg-green-50 border border-green-300 text-green-800 text-sm rounded px-3 py-2 mb-3 max-w-2xl">Existing assets&apos; next audit dates were recalculated from the audit interval.</div>
+      )}
+      {section === 'branding' && (
+        <div className="card max-w-2xl mb-4">
+          <div className="card-header">Logo & Favicon Uploads</div>
+          <div className="card-body space-y-4 text-sm">
+            <div className="flex items-center gap-3 flex-wrap">
+              {settings.site_logo_file_id
+                ? <img src="/site-logo" alt="Site logo" className="h-10 object-contain border rounded px-2 py-1 bg-white" />
+                : <span className="text-gray-500">No logo uploaded — the site name text is shown.</span>}
+              <form action={uploadBrandingFileAction.bind(null, 'logo')} className="flex gap-2 items-center">
+                <input type="file" name="file" accept="image/*" required className="input !w-56" />
+                <button className="btn btn-default btn-sm" type="submit">Upload Logo</button>
+              </form>
+            </div>
+            <div className="flex items-center gap-3 flex-wrap">
+              {settings.favicon_file_id
+                ? <img src="/favicon-file" alt="Favicon" className="h-8 w-8 object-contain border rounded" />
+                : <span className="text-gray-500">No favicon uploaded.</span>}
+              <form action={uploadBrandingFileAction.bind(null, 'favicon')} className="flex gap-2 items-center">
+                <input type="file" name="file" accept="image/*,.ico" required className="input !w-56" />
+                <button className="btn btn-default btn-sm" type="submit">Upload Favicon</button>
+              </form>
+            </div>
+          </div>
+        </div>
       )}
       <form action={saveSettingsAction.bind(null, keys)} className="card card-blue max-w-2xl">
         <div className="card-body space-y-4">

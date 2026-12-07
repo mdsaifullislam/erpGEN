@@ -89,3 +89,21 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
   .print-area .label-sheet { page-break-after: always; break-after: page; overflow: hidden; }
   .print-area .label-sheet:last-child { page-break-after: auto; break-after: auto; }
 }
+
+/* Dark mode (per-user preference, AdminLTE-style) */
+[data-theme="dark"] { background: #1a2226; }
+[data-theme="dark"] main { color: #d7dde3; }
+[data-theme="dark"] .card { background: #222d32; border-top-color: #3c8dbc; color: #d7dde3; box-shadow: 0 1px 1px rgba(0,0,0,.4); }
+[data-theme="dark"] .card-header { color: #e5eaee; border-bottom-color: #2c3b41; }
+[data-theme="dark"] .table th { background: #2c3b41; color: #cfd8dc; border-bottom-color: #374850; }
+[data-theme="dark"] .table td { border-bottom-color: #2c3b41; }
+[data-theme="dark"] .table tbody tr:hover, [data-theme="dark"] .table-striped tbody tr:hover { background: #2c3b41; }
+[data-theme="dark"] .table-striped tbody tr:nth-of-type(odd) { background: #263238; }
+[data-theme="dark"] .input { background: #2c3b41; border-color: #374850; color: #e5eaee; }
+[data-theme="dark"] .btn-default { background: #374850; color: #e5eaee; border-color: #4b646f; }
+[data-theme="dark"] .tabs-nav a { color: #b8c7ce; }
+[data-theme="dark"] .tabs-nav a.active { background: #222d32; color: #fff; border-color: #374850; }
+[data-theme="dark"] footer { color: #8aa4af; }
+[data-theme="dark"] .text-gray-500, [data-theme="dark"] .text-gray-600, [data-theme="dark"] .text-gray-700 { color: #a7b6bd !important; }
+[data-theme="dark"] .bg-white { background: #222d32 !important; }
+[data-theme="dark"] .bg-gray-50 { background: #2c3b41 !important; }

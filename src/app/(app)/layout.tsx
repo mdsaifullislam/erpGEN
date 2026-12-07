@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 import TopBar from '@/components/TopBar';
 import Sidebar from '@/components/Sidebar';
 import { logoutAction } from '@/lib/actions/auth';
+import { toggleDarkModeAction } from '@/lib/actions/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,9 +28,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ]);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col" data-theme={user.darkMode ? 'dark' : 'light'}>
+      {settings.custom_css ? <style dangerouslySetInnerHTML={{ __html: settings.custom_css }} /> : null}
+      {settings.custom_header_code ? <div dangerouslySetInnerHTML={{ __html: settings.custom_header_code }} /> : null}
       <TopBar
         siteName={settings.site_name}
+        logoUrl={settings.site_logo_file_id ? '/site-logo' : undefined}
+        supportUrl={settings.support_url || undefined}
+        darkMode={!!user.darkMode}
+        toggleDarkModeAction={toggleDarkModeAction}
         userName={user.name}
         userRole={user.role}
         userId={user.id}
@@ -47,6 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <main className="flex-1 p-4 md:p-6 min-w-0">{children}</main>
       </div>
       <footer className="text-center text-xs text-gray-500 py-3 print:hidden">{settings.footer_text}</footer>
+      {settings.custom_footer_code ? <div dangerouslySetInnerHTML={{ __html: settings.custom_footer_code }} /> : null}
     </div>
   );
 }

@@ -765,7 +765,10 @@ export async function createRequestAction(formData: FormData) {
   const itemId = parseIntOrNull(formData.get('itemId'));
   const itemName = str(formData.get('itemName')) ?? 'Item';
   const req = await prisma.assetRequest.create({
-    data: { itemType, itemId, itemName, qty: parseIntOrNull(formData.get('qty')) ?? 1, note: str(formData.get('note')), requestedById: me.id },
+    data: {
+      itemType, itemId, itemName, qty: parseIntOrNull(formData.get('qty')) ?? 1, note: str(formData.get('note')), requestedById: me.id,
+      startDate: parseDate(formData.get('startDate')), endDate: parseDate(formData.get('endDate')),
+    },
   });
   await logAction({ userId: me.id, actionType: 'create', itemType: 'Request', itemId: req.id, itemLabel: itemName });
   revalidatePath('/account/requests');
@@ -775,6 +778,9 @@ export async function createRequestAction(formData: FormData) {
 export async function cancelRequestAction(id: number) {
   const me = await getCurrentUser();
   if (!me) throw new Error('Unauthorized');
+  const req = await prisma.assetRequest.findUnique({ where: { id } });
+  if (!req) throw new Error('Not found');
+  if (req.requestedById !== me.id && !hasPermission(me, 'assets.checkout')) throw new Error('You can only cancel your own requests');
   await prisma.assetRequest.update({ where: { id }, data: { status: 'canceled' } });
   revalidatePath('/account/requests');
   revalidatePath('/admin/requests');
@@ -933,4 +939,60 @@ export async function adjustQtyAction(formData: FormData) {
   }
   revalidatePath('/');
   redirect('/');
+}
+
+
+/** Unaccepted Items: email a reminder to each selected acceptance's assignee. */
+export async function sendAcceptanceRemindersAction(formData: FormData) {
+  await requirePermission('reports.view');
+  const ids = formData.getAll('ids').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
+  if (ids.length === 0) redirect('/reports/unaccepted');
+  const pending = await prisma.checkoutAcceptance.findMany({
+    where: { id: { in: ids }, acceptedAt: null, declinedAt: null },
+    include: { asset: true, assignedTo: true },
+  });
+  const settings = await getSettings();
+  const base = settings.app_url || '';
+  let sent = 0;
+  for (const acc of pending) {
+    if (!acc.assignedTo.email) continue;
+    const ok = await sendMail({
+      to: acc.assignedTo.email,
+      subject: `Reminder: please accept ${acc.asset.assetTag}`,
+      text: `Hello ${acc.assignedTo.name},\n\nThis is a reminder that ${acc.asset.name} (${acc.asset.assetTag}) was checked out to you and is still waiting for your acceptance.\nPlease review it here: ${base}/account/accept\n\nThank you.`,
+    });
+    if (ok) sent++;
+  }
+  redirect(`/reports/unaccepted?reminded=${sent}`);
+}
+
+/** Email the signed-in user a list of everything assigned to them. */
+export async function emailAssignedListAction() {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  const [assets, seats, accessories, consumables] = await Promise.all([
+    prisma.asset.findMany({ where: { assignedToId: me.id, deletedAt: null }, include: { model: true }, orderBy: { assetTag: 'asc' } }),
+    prisma.licenseSeat.findMany({ where: { assignedToId: me.id }, include: { license: true } }),
+    prisma.accessoryCheckout.findMany({ where: { assignedToId: me.id, checkedInAt: null }, include: { accessory: true } }),
+    prisma.consumableAssignment.findMany({ where: { assignedToId: me.id }, include: { consumable: true } }),
+  ]);
+  const lines = [
+    `Hello ${me.name},`,
+    '',
+    'Here is the list of items currently assigned to you:',
+    '',
+    `ASSETS (${assets.length}):`,
+    ...assets.map((a) => `- ${a.assetTag} — ${a.name} (${a.model.name})`),
+    '',
+    `LICENSES (${seats.length}):`,
+    ...seats.map((s) => `- ${s.license.name}`),
+    '',
+    `ACCESSORIES (${accessories.length}):`,
+    ...accessories.map((c) => `- ${c.accessory.name} × ${c.qty}`),
+    '',
+    `CONSUMABLES (${consumables.length}):`,
+    ...consumables.map((c) => `- ${c.consumable.name} × ${c.qty}`),
+  ];
+  await sendMail({ to: me.email, subject: 'Your assigned items list', text: lines.join('\n') });
+  redirect('/account/profile?emailed=1');
 }

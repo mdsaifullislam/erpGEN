@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '../prisma';
-import { requirePermission, destroySession } from '../auth';
+import { requirePermission, destroySession, getCurrentUser } from '../auth';
+import { setSetting } from '../settings';
+import { storeFile } from '../files';
 import { logAction } from '../log';
 import { buildBackup, restoreBackup, isBackupFile, type BackupFile } from '../backup';
 
@@ -99,4 +101,24 @@ export async function updateExistingAuditDatesAction() {
   }
   await logAction({ userId: user.id, actionType: 'update', itemType: 'Asset', itemLabel: 'Bulk next-audit dates', note: `Recalculated from ${interval}-month interval (${assets.length} assets)` });
   redirect('/admin/notifications?saved=1&auditUpdated=1');
+}
+
+/** Branding uploads: store a logo / favicon file and point the setting at it. */
+export async function uploadBrandingFileAction(kind: 'logo' | 'favicon', formData: FormData) {
+  const user = await requirePermission('settings.manage');
+  const file = formData.get('file');
+  if (!(file instanceof File) || file.size === 0) redirect('/admin/branding');
+  const saved = await storeFile(file, { uploadedById: user.id });
+  await setSetting(kind === 'logo' ? 'site_logo_file_id' : 'favicon_file_id', String(saved.id));
+  revalidatePath('/admin/branding');
+  redirect('/admin/branding');
+}
+
+/** Toggle the signed-in user's dark-mode preference. */
+export async function toggleDarkModeAction() {
+  const me = await getCurrentUser();
+  if (!me) return;
+  const fresh = await prisma.user.findUnique({ where: { id: me.id }, select: { darkMode: true } });
+  await prisma.user.update({ where: { id: me.id }, data: { darkMode: !fresh?.darkMode } });
+  revalidatePath('/', 'layout');
 }
