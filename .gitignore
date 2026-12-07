@@ -1,5 +1,7 @@
 *.log
 .DS_Store
+/hidden
+/database/*.sqlite
 .env
 .env.backup
 .env.production

@@ -21,7 +21,8 @@ Route::middleware(['auth'])->group(function () {
     // Top-bar asset tag lookup
     Route::get('/lookup', [AssetController::class, 'lookup'])->name('assets.lookup');
 
-    // Assets
+    // Assets (Snipe-IT style alias: /hardware -> /assets)
+    Route::redirect('/hardware', '/assets');
     Route::resource('assets', AssetController::class);
     Route::get('/assets/{asset}/checkout', [AssetController::class, 'checkoutForm'])->name('assets.checkout.form');
     Route::post('/assets/{asset}/checkout', [AssetController::class, 'checkout'])->name('assets.checkout');

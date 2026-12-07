@@ -77,6 +77,56 @@ php artisan serve
 
 Then log in at `/login` with `admin@erpgen.local` / `password`.
 
+## Deployment — Railway + TiDB
+
+The app deploys to [Railway](https://railway.com) as a single Docker container
+(`Dockerfile` + `railway.json` in the repo root) with a
+[TiDB Cloud](https://tidbcloud.com) (MySQL-compatible) database.
+
+- **Container:** `php:8.3-cli` — Composer dependencies and the Vite build are
+  baked into the image; `docker/entrypoint.sh` caches config/routes, runs
+  `php artisan migrate --force` (never `--fresh`), links storage, and serves
+  with `php artisan serve --host=0.0.0.0 --port=$PORT` (Railway injects `$PORT`).
+- **Database:** TiDB Cloud over TLS. `DB_SSLMODE=required` makes
+  `config/database.php` point PDO at the system CA bundle
+  (`/etc/ssl/certs/ca-certificates.crt`) so the encrypted connection verifies.
+  Sessions, cache and queue also use the database driver on TiDB.
+
+### Railway environment variables
+
+Set these in the Railway service (values are secrets — never commit them):
+
+| Variable | Notes |
+| :--- | :--- |
+| `APP_NAME` | e.g. `erpGEN Asset Management` |
+| `APP_ENV` | `production` |
+| `APP_KEY` | generate with `php artisan key:generate --show` |
+| `APP_DEBUG` | `false` |
+| `APP_URL` | the Railway public URL, e.g. `https://erpgen-production-xxxx.up.railway.app` |
+| `DB_CONNECTION` | `mysql` |
+| `DB_HOST` | TiDB Cloud gateway host |
+| `DB_PORT` | `4000` |
+| `DB_DATABASE` | `test` (TiDB Zero default) |
+| `DB_USERNAME` | TiDB Cloud username |
+| `DB_PASSWORD` | TiDB Cloud password |
+| `DB_SSLMODE` | `required` |
+| `SESSION_DRIVER` | `database` |
+| `CACHE_STORE` | `database` |
+| `QUEUE_CONNECTION` | `database` |
+| `LOG_CHANNEL` | `stack` (optional) |
+| `MAIL_MAILER` | `log` (default; set SMTP values to send mail) |
+
+First deploy seeds nothing automatically — after the service is up, run
+`php artisan migrate:fresh --seed --force` once from a local checkout pointed
+at the same TiDB instance (or via Railway's shell) to load the demo data and
+the `admin@erpgen.local` / `password` admin.
+
+> ⚠️ **TiDB Zero expiry:** the current TiDB Zero instance was provisioned on
+> 2026-12-07 and **expires 2027-01-06** unless it is claimed into a TiDB Cloud
+> account. Claim it before then via the claim URL saved in
+> `hidden/tidb-zero-raw.json` (gitignored, local only) — after expiry the
+> database and all its data are deleted.
+
 ## Testing
 
 ```bash

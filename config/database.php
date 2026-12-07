@@ -59,8 +59,11 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            // TiDB Cloud requires TLS. Set DB_SSLMODE (e.g. "required") to enable
+            // SSL using the system CA bundle unless MYSQL_ATTR_SSL_CA overrides it.
+            'sslmode' => env('DB_SSLMODE'),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+                (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA', env('DB_SSLMODE') ? '/etc/ssl/certs/ca-certificates.crt' : null),
             ]) : [],
         ],
 
