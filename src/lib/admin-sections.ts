@@ -66,6 +66,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     slug: 'labels', title: 'Labels', icon: '🖨️', description: 'Barcodes & label settings',
     fields: [
       { key: 'label_size', label: 'Label Size', type: 'select', options: ['standard', 'small', 'large'] },
+      { key: 'label_width_mm', label: 'Custom label width (mm, overrides size)', type: 'number' },
+      { key: 'label_height_mm', label: 'Custom label height (mm, overrides size)', type: 'number' },
       { key: 'label_show_name', label: 'Show asset name', type: 'checkbox' },
       { key: 'label_show_tag', label: 'Show asset tag + barcode', type: 'checkbox' },
       { key: 'label_show_serial', label: 'Show serial', type: 'checkbox' },

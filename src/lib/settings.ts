@@ -10,6 +10,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   asset_tag_start: '1001',
   auto_increment_asset_tags: '1',
   label_size: 'standard',
+  label_width_mm: '',
+  label_height_mm: '',
   label_show_name: '1',
   label_show_tag: '1',
   label_show_serial: '1',
