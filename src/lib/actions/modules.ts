@@ -6,7 +6,7 @@ import { randomBytes, createHash } from 'crypto';
 import { prisma } from '../prisma';
 import { requirePermission, getCurrentUser, hashPassword } from '../auth';
 import { logAction } from '../log';
-import { setSetting, getSettings } from '../settings';
+import { setSetting, getSettings, passwordPolicyError } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
 import { notifyCheckout, notifyAcceptanceResult, fireWebhook, sendMail } from '../mail';
 import { getExpiringItems, formatAlertsSummary } from '../alerts';
@@ -589,6 +589,11 @@ export async function saveUserAction(id: number | null, formData: FormData) {
     if (dupe) throw new Error(`Email "${newEmail}" is already used by ${dupe.name}. Please use a different email address.`);
   }
   const password = str(formData.get('password'));
+  if (password) {
+    const settings = await getSettings().catch(() => ({} as Record<string, string>));
+    const policyError = passwordPolicyError(password, settings);
+    if (policyError) throw new Error(policyError);
+  }
   const data: Record<string, unknown> = {
     name: str(formData.get('name')) ?? 'Unnamed',
     username: str(formData.get('username')) ?? '',
@@ -599,6 +604,12 @@ export async function saveUserAction(id: number | null, formData: FormData) {
     employeeNum: str(formData.get('employeeNum')),
     avatarUrl: str(formData.get('avatarUrl')),
     notes: str(formData.get('notes')),
+    displayName: str(formData.get('displayName')),
+    startDate: parseDate(formData.get('startDate')),
+    endDate: parseDate(formData.get('endDate')),
+    vip: formData.get('vip') === 'on',
+    remote: formData.get('remote') === 'on',
+    autoAssignLicenses: formData.get('autoAssignLicenses') === 'on',
     activated: formData.get('activated') === 'on',
     departmentId: parseIntOrNull(formData.get('departmentId')),
     locationId: parseIntOrNull(formData.get('locationId')),

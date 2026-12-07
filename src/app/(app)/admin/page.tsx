@@ -10,8 +10,12 @@ export default async function AdminHubPage({ searchParams }: { searchParams: Pro
   const { saved } = await searchParams;
   const tiles = [
     ...ADMIN_SECTIONS.map((s) => ({ href: `/admin/${s.slug}`, icon: s.icon, title: s.title, description: s.description })),
+    { href: '/admin/labels', icon: '🖨️', title: 'Labels', description: 'Label templates, sizes & preview' },
     { href: '/settings/groups', icon: '👥', title: 'Groups', description: 'Account permission groups' },
-    { href: '/api/admin/backup', icon: '💾', title: 'Backups', description: 'Download a JSON backup of all data' },
+    { href: '/admin/backups', icon: '💾', title: 'Backups & Restore', description: 'Generate, download, upload & restore JSON backups' },
+    { href: '/admin/login-attempts', icon: '🧾', title: 'Login Attempts', description: 'Successful & failed sign-ins' },
+    { href: '/admin/purge', icon: '🗑️', title: 'Purge Deleted Records', description: 'Permanently remove soft-deleted records' },
+    { href: '/admin/sync-adapters', icon: '🔄', title: 'Sync Adapters', description: 'MDM/RMM provider configuration' },
     { href: '/account/api-tokens', icon: '🔑', title: 'OAuth & API', description: 'Personal API tokens' },
     { href: '/reports/audit-log', icon: '🧾', title: 'Audit Log', description: 'Full activity log' },
     { href: '/admin/requests', icon: '📨', title: 'Pending Requests', description: 'User checkout requests' },

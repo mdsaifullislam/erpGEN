@@ -27,6 +27,73 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   login_text: '',
   footer_text: 'erpGEN Asset Management — powered by Next.js + PostgreSQL',
   password_min_length: '8',
+  password_require_uppercase: '0',
+  password_require_lowercase: '0',
+  password_require_numbers: '0',
+  password_require_symbols: '0',
+  two_factor_setting: 'optional', // disabled | optional | required
+  remote_user_login: '0',
+  // Notification thresholds (Snipe-IT Admin → Notifications)
+  inventory_alert_threshold: '3',
+  expiring_alert_days: '30',
+  due_checkin_warning_days: '14',
+  audit_warning_days: '30',
+  admin_cc_email: '',
+  admin_cc_mode: 'acceptance', // always | acceptance (only when acceptance is required)
+  default_eula: '',
+  // Localization extras
+  name_display_format: 'first_last', // first_last | last_first | first_initial_last
+  digit_format: 'en-US', // en-US = 1,234.56 | de-DE = 1.234,56
+  week_start: 'monday',
+  // Multi-company
+  full_multiple_companies: '0',
+  // Asset tags extras
+  zerofill_count: '0',
+  // Branding extras
+  support_url: '',
+  custom_css: '',
+  custom_header_code: '',
+  custom_footer_code: '',
+  site_logo_file_id: '',
+  favicon_file_id: '',
+  single_user_mode: '0',
+  dashboard_link: '',
+  // LDAP (login path is feature-flagged OFF by default)
+  ldap_enabled: '0',
+  ldap_server: '',
+  ldap_port: '389',
+  ldap_base_dn: '',
+  ldap_bind_dn: '',
+  ldap_bind_pw: '',
+  ldap_filter: '',
+  ldap_username_field: 'sAMAccountName',
+  ldap_firstname_field: 'givenName',
+  ldap_lastname_field: 'sn',
+  ldap_email_field: 'mail',
+  ldap_empno_field: 'employeeNumber',
+  ldap_title_field: 'title',
+  ldap_phone_field: 'telephoneNumber',
+  ldap_location_field: 'physicalDeliveryOfficeName',
+  ldap_dept_field: 'department',
+  ldap_company_field: 'company',
+  ldap_manager_field: 'manager',
+  // SAML (settings only — requires an IdP integration to activate)
+  saml_enabled: '0',
+  saml_idp_metadata_url: '',
+  saml_idp_metadata_xml: '',
+  saml_attr_username: 'email',
+  saml_force_login: '0',
+  saml_slo: '0',
+  saml_autocreate: '0',
+  saml_custom_settings: '',
+  // Google Workspace sign-in (settings only)
+  google_login_enabled: '0',
+  google_client_id: '',
+  google_client_secret: '',
+  google_no_autoprovision: '0',
+  google_username_must_match_email: '1',
+  // OAuth clients note + sync adapters config
+  sync_adapters: '{}',
   checkout_notification: '1',
   checkin_notification: '1',
   audit_notification: '1',
@@ -67,5 +134,18 @@ export async function nextAssetTag(): Promise<string> {
     const n = parseInt(last.assetTag.slice(prefix.length), 10);
     if (!Number.isNaN(n) && n >= next) next = n + 1;
   }
-  return `${prefix}${next}`;
+  const zerofill = parseInt(s.zerofill_count || '0', 10);
+  const num = zerofill > 0 ? String(next).padStart(zerofill, '0') : String(next);
+  return `${prefix}${num}`;
+}
+
+/** Validate a NEW password against the Security settings policy. Returns an error message or null. */
+export function passwordPolicyError(password: string, settings: Record<string, string>): string | null {
+  const min = parseInt(settings.password_min_length || '8', 10) || 8;
+  if (password.length < min) return `Password must be at least ${min} characters long.`;
+  if (settings.password_require_uppercase === '1' && !/[A-Z]/.test(password)) return 'Password must contain at least one uppercase letter.';
+  if (settings.password_require_lowercase === '1' && !/[a-z]/.test(password)) return 'Password must contain at least one lowercase letter.';
+  if (settings.password_require_numbers === '1' && !/[0-9]/.test(password)) return 'Password must contain at least one number.';
+  if (settings.password_require_symbols === '1' && !/[^A-Za-z0-9]/.test(password)) return 'Password must contain at least one special character.';
+  return null;
 }

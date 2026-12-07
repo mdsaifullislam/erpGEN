@@ -1,0 +1,19 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { requirePermission } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    await requirePermission('admin');
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const { id } = await params;
+  const rec = await prisma.backupRecord.findUnique({ where: { id: parseInt(id, 10) } });
+  if (!rec) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  return new NextResponse(JSON.stringify(rec.data, null, 2), {
+    headers: { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="${rec.name}"` },
+  });
+}

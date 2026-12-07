@@ -114,6 +114,15 @@ export async function GET(req: NextRequest) {
     ]);
   }
 
+  if (module_ === 'login-attempts') {
+    if (user!.role !== 'superadmin') return NextResponse.json({ error: 'Admin only' }, { status: 403 });
+    const attempts = await prisma.loginAttempt.findMany({ orderBy: { createdAt: 'desc' }, take: 5000 });
+    return csvResponse('login-attempts.csv', [
+      ['Date', 'Username', 'IP Address', 'User Agent', 'Successful'],
+      ...attempts.map((a) => [a.createdAt.toISOString(), a.username, a.ipAddress, a.userAgent, a.successful ? 'Yes' : 'No']),
+    ]);
+  }
+
   if (module_ === 'depreciation') {
     const assets = await prisma.asset.findMany({ where: { deletedAt: null }, include: { model: { include: { depreciation: true } } }, orderBy: { id: 'asc' } });
     return csvResponse('depreciation.csv', [

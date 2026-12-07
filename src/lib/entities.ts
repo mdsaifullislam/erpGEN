@@ -1,4 +1,4 @@
-export type FieldType = 'text' | 'number' | 'date' | 'textarea' | 'select' | 'checkbox' | 'color' | 'email' | 'url' | 'permissions';
+export type FieldType = 'text' | 'number' | 'date' | 'textarea' | 'select' | 'checkbox' | 'color' | 'email' | 'url' | 'permissions' | 'members';
 
 export interface FieldDef {
   name: string;
@@ -34,6 +34,7 @@ export const ENTITIES: Record<string, EntityDef> = {
         { value: 'component', label: 'Component' }, { value: 'consumable', label: 'Consumable' },
       ]},
       { name: 'eulaText', label: 'EULA Text', type: 'textarea' },
+      { name: 'useDefaultEula', label: 'Use Default EULA (from Admin → General)', type: 'checkbox' },
       { name: 'requireAcceptance', label: 'Require Acceptance', type: 'checkbox' },
       { name: 'checkinEmail', label: 'Send email on checkin/checkout', type: 'checkbox' },
       { name: 'imageUrl', label: 'Image URL', type: 'url' },
@@ -78,6 +79,7 @@ export const ENTITIES: Record<string, EntityDef> = {
     fields: [
       { name: 'name', label: 'Name', type: 'text', required: true },
       { name: 'parentId', label: 'Parent Location', type: 'select', optionsFrom: 'location' },
+      { name: 'currency', label: 'Currency (default for items here)', type: 'text', placeholder: 'USD' },
       { name: 'address', label: 'Address', type: 'text' },
       { name: 'city', label: 'City', type: 'text' },
       { name: 'state', label: 'State', type: 'text' },
@@ -113,18 +115,21 @@ export const ENTITIES: Record<string, EntityDef> = {
         { value: 'deployable', label: 'Deployable' }, { value: 'pending', label: 'Pending' },
         { value: 'undeployable', label: 'Undeployable' }, { value: 'archived', label: 'Archived' },
       ]},
-      { name: 'color', label: 'Color', type: 'color' },
+      { name: 'color', label: 'Chart Color', type: 'color' },
+      { name: 'isDefault', label: 'Default Label', type: 'checkbox' },
+      { name: 'showInNav', label: 'Show in side nav / filters', type: 'checkbox' },
       { name: 'notes', label: 'Notes', type: 'textarea' },
     ],
-    columns: [{ key: 'name', label: 'Name' }, { key: 'type', label: 'Type' }, { key: 'color', label: 'Color' }],
+    columns: [{ key: 'name', label: 'Name' }, { key: 'type', label: 'Type' }, { key: 'color', label: 'Color' }, { key: 'isDefault', label: 'Default' }, { key: 'showInNav', label: 'In Nav' }],
   },
   depreciations: {
     slug: 'depreciations', singular: 'Depreciation', plural: 'Depreciations', model: 'depreciation', permission: 'settings.manage',
     fields: [
       { name: 'name', label: 'Name', type: 'text', required: true },
-      { name: 'months', label: 'Months', type: 'number', required: true },
+      { name: 'months', label: 'Months (term)', type: 'number', required: true },
+      { name: 'floor', label: 'Floor Value (minimum book value)', type: 'number' },
     ],
-    columns: [{ key: 'name', label: 'Name' }, { key: 'months', label: 'Months' }],
+    columns: [{ key: 'name', label: 'Name' }, { key: 'months', label: 'Months' }, { key: 'floor', label: 'Floor' }],
   },
   'maintenance-types': {
     slug: 'maintenance-types', singular: 'Maintenance Type', plural: 'Maintenance Types', model: 'maintenanceType', permission: 'settings.manage',
@@ -149,20 +154,31 @@ export const ENTITIES: Record<string, EntityDef> = {
         { value: 'select', label: 'Select' }, { value: 'radio', label: 'Radio' },
         { value: 'checkbox', label: 'Checkbox' }, { value: 'date', label: 'Date' },
       ]},
-      { name: 'fieldValues', label: 'Options (one per line, for select/radio)', type: 'textarea' },
-      { name: 'format', label: 'Format', type: 'text' },
+      { name: 'fieldValues', label: 'Options (one per line, for select/radio/list)', type: 'textarea' },
+      { name: 'format', label: 'Format / Validation', type: 'select', options: [
+        { value: '', label: 'ANY' }, { value: 'DATE', label: 'DATE' }, { value: 'IP', label: 'IP address' },
+        { value: 'IPV4', label: 'IPv4' }, { value: 'IPV6', label: 'IPv6' }, { value: 'MAC', label: 'MAC address' },
+        { value: 'BOOLEAN', label: 'Boolean (0/1)' }, { value: 'NUMERIC', label: 'Numeric' },
+        { value: 'ALPHA', label: 'Alpha' }, { value: 'ALPHA-DASH', label: 'Alpha + dash' },
+        { value: 'ALPHA-NUM', label: 'Alpha-numeric' }, { value: 'EMAIL', label: 'Email' },
+        { value: 'URL', label: 'URL' }, { value: 'LIST', label: 'List (options above)' },
+      ]},
       { name: 'helpText', label: 'Help Text', type: 'text' },
       { name: 'required', label: 'Required', type: 'checkbox' },
       { name: 'isUnique', label: 'Unique', type: 'checkbox' },
-      { name: 'showInList', label: 'Show in list', type: 'checkbox' },
+      { name: 'showInList', label: 'Show in lists', type: 'checkbox' },
+      { name: 'showInRequestable', label: 'Show in requestable assets list', type: 'checkbox' },
+      { name: 'includeInEmails', label: 'Include in checkout emails', type: 'checkbox' },
+      { name: 'encrypted', label: 'Encrypted (masked for non-admins)', type: 'checkbox' },
     ],
-    columns: [{ key: 'name', label: 'Name' }, { key: 'element', label: 'Element' }],
+    columns: [{ key: 'name', label: 'Name' }, { key: 'element', label: 'Element' }, { key: 'format', label: 'Format' }, { key: 'encrypted', label: 'Encrypted' }],
   },
   groups: {
     slug: 'groups', singular: 'Group', plural: 'Groups', model: 'group', permission: 'admin',
     fields: [
       { name: 'name', label: 'Name', type: 'text', required: true },
       { name: 'permissions', label: 'Permissions', type: 'permissions' },
+      { name: 'memberIds', label: 'Group Members', type: 'members', optionsFrom: 'user' },
     ],
     columns: [{ key: 'name', label: 'Name' }],
   },
@@ -175,7 +191,8 @@ export const ENTITIES: Record<string, EntityDef> = {
       { name: 'manufacturerId', label: 'Manufacturer', type: 'select', optionsFrom: 'manufacturer' },
       { name: 'fieldsetId', label: 'Fieldset', type: 'select', optionsFrom: 'fieldset' },
       { name: 'depreciationId', label: 'Depreciation', type: 'select', optionsFrom: 'depreciation' },
-      { name: 'eolMonths', label: 'EOL (months)', type: 'number' },
+      { name: 'eolMonths', label: 'EOL Rate (months)', type: 'number' },
+      { name: 'minQty', label: 'Minimum QTY (low-stock alert)', type: 'number' },
       { name: 'imageUrl', label: 'Image URL', type: 'url' },
       { name: 'requestable', label: 'Requestable', type: 'checkbox' },
       { name: 'notes', label: 'Notes', type: 'textarea' },

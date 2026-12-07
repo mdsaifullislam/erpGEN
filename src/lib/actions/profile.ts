@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '../prisma';
 import { getCurrentUser, hashPassword, verifyPassword } from '../auth';
 import { logAction } from '../log';
-import { getSettings } from '../settings';
+import { getSettings, passwordPolicyError } from '../settings';
 import { str } from '../utils';
 
 export async function updateProfileAction(formData: FormData) {
@@ -42,8 +42,8 @@ export async function changePasswordAction(formData: FormData) {
   }
   if (next !== confirm) redirect('/account/profile?pw_error=mismatch');
   const settings = await getSettings().catch(() => ({} as Record<string, string>));
-  const minLen = parseInt(settings.password_min_length || '8', 10) || 8;
-  if (next.length < minLen) redirect('/account/profile?pw_error=short');
+  const policyError = passwordPolicyError(next, settings);
+  if (policyError) redirect(`/account/profile?pw_error=${encodeURIComponent(policyError)}`);
   await prisma.user.update({ where: { id: me.id }, data: { passwordHash: await hashPassword(next) } });
   await logAction({ userId: me.id, actionType: 'update', itemType: 'User', itemId: me.id, itemLabel: me.name, note: 'Password changed' });
   redirect('/account/profile?pw_saved=1');

@@ -58,24 +58,45 @@ export async function getCurrentUser() {
   return user;
 }
 
+const MODULE_ACTIONS = ['view', 'create', 'edit', 'delete', 'checkout', 'checkin', 'audit', 'manage'];
+
+/** Expand legacy/aggregate permission keys (e.g. "licenses.manage", "assets.update") into granular keys. */
+export function expandPermissions(raw: string[]): string[] {
+  const out = new Set<string>();
+  for (const p of raw) {
+    out.add(p);
+    if (p === 'assets.update') out.add('assets.edit');
+    if (p === 'people.manage' || p === 'people.view') {
+      const mod = 'users';
+      for (const a of MODULE_ACTIONS) out.add(`${mod}.${a}`);
+    }
+    if (p.endsWith('.manage')) {
+      const mod = p.slice(0, -'.manage'.length);
+      for (const a of MODULE_ACTIONS) out.add(`${mod}.${a}`);
+    }
+  }
+  return [...out];
+}
+
 export function userPermissions(user: { role: string; groups?: { group: { permissions: unknown } }[] }): string[] {
   if (!user) return [];
   if (user.role === 'superadmin') return ['*'];
-  const perms = new Set<string>();
-  if (user.role === 'admin') perms.add('admin');
+  const raw: string[] = [];
+  if (user.role === 'admin') raw.push('admin');
   for (const gu of user.groups ?? []) {
     const list = gu.group.permissions;
-    if (Array.isArray(list)) for (const p of list) if (typeof p === 'string') perms.add(p);
+    if (Array.isArray(list)) for (const p of list) if (typeof p === 'string') raw.push(p);
   }
-  return [...perms];
+  return expandPermissions(raw);
 }
 
 export function hasPermission(user: { role: string; groups?: { group: { permissions: unknown } }[] } | null, key: string): boolean {
   if (!user) return false;
   if (user.role === 'superadmin') return true;
   const perms = userPermissions(user);
+  // The "admin" key grants the admin hub + settings + reports + import, NOT every module action.
   if (perms.includes('admin') && (key.startsWith('settings.') || key === 'admin' || key === 'reports.view' || key === 'import.run')) return true;
-  return perms.includes(key) || perms.includes('admin');
+  return perms.includes(key);
 }
 
 /** Throws if the current user lacks the permission. Returns the user. */

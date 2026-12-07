@@ -1,5 +1,5 @@
 import type { EntityDef } from '@/lib/entities';
-import { PERMISSIONS } from '@/lib/permissions';
+import { PERMISSION_GROUPS } from '@/lib/permissions';
 import { fmtDate } from '@/lib/utils';
 
 export default function EntityForm({
@@ -34,13 +34,38 @@ export default function EntityForm({
             return (
               <div key={f.name} className="md:col-span-2">
                 <span className="label">{f.label}</span>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-1 max-h-64 overflow-auto border rounded p-3">
-                  {PERMISSIONS.map((p) => (
-                    <label key={p.key} className="flex items-center gap-2 text-[13px]">
-                      <input type="checkbox" name="permissions" value={p.key} defaultChecked={selected.includes(p.key)} className="h-4 w-4" />
-                      {p.label}
+                <div className="border rounded p-3 max-h-96 overflow-auto space-y-3">
+                  {PERMISSION_GROUPS.map((g) => (
+                    <fieldset key={g.module}>
+                      <legend className="text-xs font-bold uppercase tracking-wide text-gray-500 px-1">{g.label}</legend>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-1">
+                        {g.permissions.map((p) => (
+                          <label key={p.key} className="flex items-center gap-2 text-[13px]">
+                            <input type="checkbox" name="permissions" value={p.key} defaultChecked={selected.includes(p.key)} className="h-4 w-4" />
+                            {p.label}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+          if (f.type === 'members') {
+            const memberIds: number[] = Array.isArray(row?.memberIds) ? row.memberIds : [];
+            const opts = options[f.name] ?? [];
+            return (
+              <div key={f.name} className="md:col-span-2">
+                <span className="label">{f.label}</span>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-1 max-h-56 overflow-auto border rounded p-3">
+                  {opts.map((o) => (
+                    <label key={o.value} className="flex items-center gap-2 text-[13px]">
+                      <input type="checkbox" name="memberIds" value={o.value} defaultChecked={memberIds.includes(parseInt(o.value, 10))} className="h-4 w-4" />
+                      {o.label}
                     </label>
                   ))}
+                  {opts.length === 0 && <span className="text-sm text-gray-400">No users yet.</span>}
                 </div>
               </div>
             );

@@ -40,7 +40,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <div className="card-header">Change Password</div>
           <div className="card-body space-y-3">
             {sp.pw_saved && <div className="bg-green-50 border border-green-300 text-green-800 text-sm rounded px-3 py-2">Password changed.</div>}
-            {sp.pw_error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2">{pwErrors[sp.pw_error] ?? 'Error'}</div>}
+            {sp.pw_error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2">{pwErrors[sp.pw_error] ?? sp.pw_error}</div>}
             <div><label className="label">Current Password</label><input name="currentPassword" type="password" className="input" autoComplete="current-password" required /></div>
             <div><label className="label">New Password</label><input name="newPassword" type="password" className="input" autoComplete="new-password" required /></div>
             <div><label className="label">Confirm New Password</label><input name="confirmPassword" type="password" className="input" autoComplete="new-password" required /></div>

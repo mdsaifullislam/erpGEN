@@ -16,6 +16,10 @@ export default async function EntityEditPage({ params }: { params: Promise<{ ent
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const row = await (prisma as any)[def.model].findUnique({ where: { id: parseInt(id, 10) } });
   if (!row) notFound();
+  if (entity === 'groups') {
+    const members = await prisma.groupUser.findMany({ where: { groupId: row.id }, select: { userId: true } });
+    row.memberIds = members.map((m) => m.userId);
+  }
   const options: Record<string, { value: string; label: string }[]> = {};
   for (const f of def.fields) if (f.optionsFrom) options[f.name] = await loadSelectOptions(f.optionsFrom);
   return (

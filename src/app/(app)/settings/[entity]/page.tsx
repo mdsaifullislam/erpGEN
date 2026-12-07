@@ -14,10 +14,10 @@ export default async function EntityListPage({
   searchParams,
 }: {
   params: Promise<{ entity: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; error?: string }>;
 }) {
   const { entity } = await params;
-  const { q } = await searchParams;
+  const { q, error } = await searchParams;
   const def = getEntity(entity);
   if (!def) notFound();
   await requirePermission(def.permission);
@@ -33,6 +33,7 @@ export default async function EntityListPage({
         <a href={`/api/export?module=settings-${entity}`} className="btn btn-default">Export</a>
         <CreateButton href={`/settings/${entity}/new`} label={`Create ${def.singular}`} />
       </PageHeader>
+      {error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{error}</div>}
       <form method="get" className="mb-3 flex gap-2">
         <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>

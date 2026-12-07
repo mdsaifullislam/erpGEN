@@ -3,13 +3,16 @@ import { requirePermission } from '@/lib/auth';
 import { getSettings } from '@/lib/settings';
 import { getAdminSection } from '@/lib/admin-sections';
 import { saveSettingsAction } from '@/lib/actions/modules';
+import { testLdapAction } from '@/lib/actions/twofactor';
+import { updateExistingAuditDatesAction } from '@/lib/actions/admin';
 import PageHeader from '@/components/PageHeader';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminSectionPage({ params }: { params: Promise<{ section: string }> }) {
+export default async function AdminSectionPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ test?: string; auditUpdated?: string }> }) {
   await requirePermission('settings.manage');
   const { section } = await params;
+  const sp = await searchParams;
   const def = getAdminSection(section);
   if (!def) notFound();
   const settings = await getSettings();
@@ -17,6 +20,24 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
   return (
     <div>
       <PageHeader title={def.title} />
+      {(section === 'saml' || section === 'google') && (
+        <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm rounded px-3 py-2 mb-3 max-w-2xl">
+          Settings are stored here, but this sign-in method stays <strong>disabled until an IdP/OAuth integration is
+          configured</strong> for your deployment — enabling the checkbox alone does not activate it.
+        </div>
+      )}
+      {section === 'adapters' && (
+        <div className="bg-blue-50 border border-blue-300 text-blue-800 text-sm rounded px-3 py-2 mb-3 max-w-2xl">
+          Sync adapter configuration is stored for the providers listed on the Sync Adapters page — no sync runs from
+          these settings yet.
+        </div>
+      )}
+      {section === 'ldap' && sp.test && (
+        <div className="bg-blue-50 border border-blue-300 text-blue-800 text-sm rounded px-3 py-2 mb-3 max-w-2xl">LDAP test — {sp.test}</div>
+      )}
+      {section === 'notifications' && sp.auditUpdated && (
+        <div className="bg-green-50 border border-green-300 text-green-800 text-sm rounded px-3 py-2 mb-3 max-w-2xl">Existing assets&apos; next audit dates were recalculated from the audit interval.</div>
+      )}
       <form action={saveSettingsAction.bind(null, keys)} className="card card-blue max-w-2xl">
         <div className="card-body space-y-4">
           {def.fields.map((f) => {
@@ -61,6 +82,28 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
           <a href="/admin" className="btn btn-default">Back to Admin</a>
         </div>
       </form>
+      {section === 'ldap' && (
+        <form action={testLdapAction} className="card max-w-2xl mt-4">
+          <div className="card-header">Test LDAP Connection</div>
+          <div className="card-body flex gap-2 items-end">
+            <div className="flex-1">
+              <label className="label">Username to search for</label>
+              <input name="username" className="input" defaultValue="admin" />
+            </div>
+            <button className="btn btn-default" type="submit">Test LDAP Search</button>
+          </div>
+          <p className="px-4 pb-3 text-xs text-gray-400">Save the LDAP settings above first — the test uses the saved values. A full user sync is not performed; LDAP users are created on first successful LDAP login.</p>
+        </form>
+      )}
+      {section === 'notifications' && (
+        <form action={updateExistingAuditDatesAction} className="card max-w-2xl mt-4">
+          <div className="card-header">Audit Interval</div>
+          <div className="card-body flex gap-2 items-center">
+            <p className="text-sm text-gray-600 flex-1">Recalculate every asset&apos;s Next Audit Date as Last Audit + the audit interval from General Settings.</p>
+            <button className="btn btn-default" type="submit">Update Existing Asset Next Audit Dates</button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

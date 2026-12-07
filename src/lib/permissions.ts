@@ -1,40 +1,107 @@
-export const PERMISSIONS = [
-  { key: 'assets.view', label: 'View Assets' },
-  { key: 'assets.create', label: 'Create Assets' },
-  { key: 'assets.edit', label: 'Edit Assets' },
-  { key: 'assets.delete', label: 'Delete Assets' },
-  { key: 'assets.checkout', label: 'Checkout Assets' },
-  { key: 'assets.checkin', label: 'Checkin Assets' },
-  { key: 'licenses.view', label: 'View Licenses' },
-  { key: 'licenses.create', label: 'Create Licenses' },
-  { key: 'licenses.edit', label: 'Edit Licenses' },
-  { key: 'licenses.delete', label: 'Delete Licenses' },
-  { key: 'licenses.checkout', label: 'Checkout Licenses' },
-  { key: 'accessories.view', label: 'View Accessories' },
-  { key: 'accessories.create', label: 'Create Accessories' },
-  { key: 'accessories.edit', label: 'Edit Accessories' },
-  { key: 'accessories.delete', label: 'Delete Accessories' },
-  { key: 'accessories.checkout', label: 'Checkout Accessories' },
-  { key: 'components.view', label: 'View Components' },
-  { key: 'components.create', label: 'Create Components' },
-  { key: 'components.edit', label: 'Edit Components' },
-  { key: 'components.delete', label: 'Delete Components' },
-  { key: 'consumables.view', label: 'View Consumables' },
-  { key: 'consumables.create', label: 'Create Consumables' },
-  { key: 'consumables.edit', label: 'Edit Consumables' },
-  { key: 'consumables.delete', label: 'Delete Consumables' },
-  { key: 'consumables.checkout', label: 'Checkout Consumables' },
-  { key: 'users.view', label: 'View People' },
-  { key: 'users.create', label: 'Create People' },
-  { key: 'users.edit', label: 'Edit People' },
-  { key: 'users.delete', label: 'Delete People' },
-  { key: 'kits.manage', label: 'Manage Kits' },
-  { key: 'maintenances.manage', label: 'Manage Maintenances' },
-  { key: 'reports.view', label: 'View Reports' },
-  { key: 'import.run', label: 'Run Imports' },
-  { key: 'settings.manage', label: 'Manage Settings' },
-  { key: 'admin', label: 'Administer (all settings & admin hub)' },
-] as const;
+export interface PermissionDef { key: string; label: string }
+export interface PermissionGroup { module: string; label: string; permissions: PermissionDef[] }
 
-export type PermissionKey = (typeof PERMISSIONS)[number]['key'];
+const crud = (mod: string, label: string): PermissionDef[] => [
+  { key: `${mod}.view`, label: `View ${label}` },
+  { key: `${mod}.create`, label: `Create ${label}` },
+  { key: `${mod}.edit`, label: `Edit ${label}` },
+  { key: `${mod}.delete`, label: `Delete ${label}` },
+];
+
+export const PERMISSION_GROUPS: PermissionGroup[] = [
+  {
+    module: 'assets', label: 'Assets',
+    permissions: [
+      ...crud('assets', 'Assets'),
+      { key: 'assets.checkout', label: 'Checkout Assets' },
+      { key: 'assets.checkin', label: 'Checkin Assets' },
+      { key: 'assets.audit', label: 'Audit Assets' },
+    ],
+  },
+  {
+    module: 'licenses', label: 'Licenses',
+    permissions: [
+      ...crud('licenses', 'Licenses'),
+      { key: 'licenses.checkout', label: 'Assign License Seats' },
+      { key: 'licenses.checkin', label: 'Unassign License Seats' },
+    ],
+  },
+  {
+    module: 'accessories', label: 'Accessories',
+    permissions: [
+      ...crud('accessories', 'Accessories'),
+      { key: 'accessories.checkout', label: 'Checkout Accessories' },
+      { key: 'accessories.checkin', label: 'Checkin Accessories' },
+    ],
+  },
+  {
+    module: 'components', label: 'Components',
+    permissions: [
+      ...crud('components', 'Components'),
+      { key: 'components.checkout', label: 'Assign Components to Assets' },
+      { key: 'components.checkin', label: 'Unassign Components' },
+    ],
+  },
+  {
+    module: 'consumables', label: 'Consumables',
+    permissions: [
+      ...crud('consumables', 'Consumables'),
+      { key: 'consumables.checkout', label: 'Checkout Consumables' },
+    ],
+  },
+  {
+    module: 'users', label: 'People',
+    permissions: [
+      ...crud('users', 'People'),
+      { key: 'users.view_costs', label: 'View Purchase Costs of Assigned Items' },
+    ],
+  },
+  {
+    module: 'kits', label: 'Predefined Kits',
+    permissions: [
+      { key: 'kits.view', label: 'View Kits' },
+      { key: 'kits.manage', label: 'Manage Kits (create/edit/delete/compose)' },
+      { key: 'kits.checkout', label: 'Checkout Kits' },
+    ],
+  },
+  {
+    module: 'maintenances', label: 'Maintenances',
+    permissions: [
+      { key: 'maintenances.view', label: 'View Maintenances' },
+      { key: 'maintenances.manage', label: 'Manage Maintenances' },
+    ],
+  },
+  {
+    module: 'settings', label: 'Settings Data',
+    permissions: [
+      { key: 'settings.manage', label: 'Manage Settings Data (models, categories, locations, …)' },
+    ],
+  },
+  {
+    module: 'reports', label: 'Reports & Import',
+    permissions: [
+      { key: 'reports.view', label: 'View Reports' },
+      { key: 'import.run', label: 'Run CSV Imports' },
+    ],
+  },
+  {
+    module: 'self', label: 'Self-Service (own account)',
+    permissions: [
+      { key: 'self.checkout', label: 'Check Out Assets to Self' },
+      { key: 'self.api_tokens', label: 'Manage Own API Tokens' },
+      { key: 'self.two_factor', label: 'Manage Own Two-Factor Auth' },
+      { key: 'self.view_costs', label: 'View Purchase Costs' },
+      { key: 'self.request', label: 'View & Request Requestable Items' },
+    ],
+  },
+  {
+    module: 'admin', label: 'Administration',
+    permissions: [
+      { key: 'admin', label: 'Admin Access (settings hub, groups, backups, purge)' },
+    ],
+  },
+];
+
+export const PERMISSIONS: PermissionDef[] = PERMISSION_GROUPS.flatMap((g) => g.permissions);
+export type PermissionKey = string;
 export const ALL_PERMISSION_KEYS = PERMISSIONS.map((p) => p.key) as string[];

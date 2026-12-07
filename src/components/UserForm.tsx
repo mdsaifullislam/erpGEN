@@ -15,7 +15,6 @@ export default function UserForm({
   cancelHref: string;
 }) {
   const userGroupIds: number[] = (user?.groups ?? []).map((g: { groupId: number }) => g.groupId);
-  void fmtDate;
   return (
     <form action={action} className="card card-blue">
       <div className="card-body grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -32,6 +31,9 @@ export default function UserForm({
         <div><label className="label">Job Title</label><input name="jobTitle" className="input" defaultValue={user?.jobTitle ?? ''} /></div>
         <div><label className="label">Phone</label><input name="phone" className="input" defaultValue={user?.phone ?? ''} /></div>
         <div><label className="label">Employee No.</label><input name="employeeNum" className="input" defaultValue={user?.employeeNum ?? ''} /></div>
+        <div><label className="label">Display Name</label><input name="displayName" className="input" defaultValue={user?.displayName ?? ''} /></div>
+        <div><label className="label">Start Date</label><input name="startDate" type="date" className="input" defaultValue={user?.startDate ? fmtDate(user.startDate) : ''} /></div>
+        <div><label className="label">End Date (offboarding)</label><input name="endDate" type="date" className="input" defaultValue={user?.endDate ? fmtDate(user.endDate) : ''} /></div>
         <div><label className="label">Department</label>
           <select name="departmentId" className="input" defaultValue={user?.departmentId ? String(user.departmentId) : ''}>
             <option value="">— None —</option>
@@ -55,6 +57,15 @@ export default function UserForm({
         <div><label className="label">Avatar URL</label><input name="avatarUrl" type="url" className="input" defaultValue={user?.avatarUrl ?? ''} /></div>
         <label className="flex items-center gap-2 text-sm font-medium text-gray-700 pt-6">
           <input type="checkbox" name="activated" className="h-4 w-4" defaultChecked={user ? !!user.activated : true} /> Activated (login enabled)
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium text-gray-700 pt-6">
+          <input type="checkbox" name="vip" className="h-4 w-4" defaultChecked={!!user?.vip} /> VIP
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium text-gray-700 pt-6">
+          <input type="checkbox" name="remote" className="h-4 w-4" defaultChecked={!!user?.remote} /> Remote worker
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium text-gray-700 pt-6">
+          <input type="checkbox" name="autoAssignLicenses" className="h-4 w-4" defaultChecked={!!user?.autoAssignLicenses} /> Auto-assign licenses
         </label>
         <div className="md:col-span-2">
           <span className="label">Groups</span>

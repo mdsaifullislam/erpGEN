@@ -19,6 +19,18 @@ model User {
   employeeNum  String?
   avatarUrl    String?
   notes        String?
+  displayName  String?
+  startDate    DateTime?
+  endDate      DateTime?
+  vip          Boolean   @default(false)
+  remote       Boolean   @default(false)
+  autoAssignLicenses Boolean @default(false)
+  lastLoginAt  DateTime?
+  twoFactorSecret String?
+  twoFactorEnabled Boolean @default(false)
+  language     String?
+  darkMode     Boolean   @default(false)
+  uuid         String?   @unique
   activated    Boolean   @default(true)
   departmentId Int?
   locationId   Int?
@@ -44,6 +56,10 @@ model User {
   logs           ActionLog[]
   uploadedFiles  UploadedFile[] @relation("FileUploadedBy")
   passwordResets PasswordReset[]
+  maintenancesResponsible Maintenance[] @relation("MaintenanceResponsible")
+  reportTemplates ReportTemplate[]
+  importFiles    ImportFile[] @relation("ImportUploadedBy")
+  backupsCreated BackupRecord[] @relation("BackupCreatedBy")
 }
 
 model Group {
@@ -74,6 +90,8 @@ model StatusLabel {
   name      String
   type      String   @default("deployable") // deployable | pending | archived | undeployable
   color     String   @default("#3c8dbc")
+  isDefault Boolean  @default(false)
+  showInNav Boolean  @default(true)
   notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -87,6 +105,7 @@ model Category {
   eulaText         String?
   requireAcceptance Boolean @default(false)
   checkinEmail     Boolean  @default(false)
+  useDefaultEula   Boolean  @default(false)
   imageUrl         String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -141,6 +160,7 @@ model Location {
   id        Int        @id @default(autoincrement())
   name      String
   parentId  Int?
+  currency  String?
   address   String?
   city      String?
   state     String?
@@ -190,6 +210,7 @@ model Depreciation {
   id        Int      @id @default(autoincrement())
   name      String
   months    Int
+  floor     Float?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   models    AssetModel[]
@@ -217,6 +238,9 @@ model CustomField {
   required    Boolean  @default(false)
   isUnique    Boolean  @default(false)
   showInList  Boolean  @default(false)
+  encrypted   Boolean  @default(false)
+  includeInEmails Boolean @default(false)
+  showInRequestable Boolean @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   fieldset    Fieldset @relation(fields: [fieldsetId], references: [id], onDelete: Cascade)
@@ -231,6 +255,7 @@ model AssetModel {
   fieldsetId     Int?
   depreciationId Int?
   eolMonths      Int?
+  minQty         Int?
   notes          String?
   imageUrl       String?
   requestable    Boolean     @default(false)
@@ -263,6 +288,8 @@ model Asset {
   orderNumber       String?
   warrantyMonths    Int?
   requestable       Boolean   @default(false)
+  byod              Boolean   @default(false)
+  uuid              String?   @unique
   imageUrl          String?
   notes             String?
   customFields      Json      @default("{}")
@@ -309,6 +336,9 @@ model License {
   licensedToName String?
   licensedToEmail String?
   reassignable   Boolean     @default(true)
+  maintained     Boolean     @default(false)
+  minQty         Int?
+  currency       String?
   notes          String?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
@@ -347,10 +377,13 @@ model Accessory {
   minQty         Int?
   purchaseDate   DateTime?
   purchaseCost   Float?
+  currency       String?
   orderNumber    String?
   imageUrl       String?
   notes          String?
   requestable    Boolean  @default(false)
+  archived       Boolean  @default(false)
+  deletedAt      DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   category       Category? @relation(fields: [categoryId], references: [id])
@@ -386,9 +419,12 @@ model Component {
   minQty       Int?
   purchaseDate DateTime?
   purchaseCost Float?
+  currency     String?
   orderNumber  String?
   imageUrl     String?
   notes        String?
+  archived     Boolean  @default(false)
+  deletedAt    DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   category     Category? @relation(fields: [categoryId], references: [id])
@@ -424,7 +460,9 @@ model Consumable {
   minQty         Int?
   purchaseDate   DateTime?
   purchaseCost   Float?
+  currency       String?
   orderNumber    String?
+  deletedAt      DateTime?
   imageUrl       String?
   notes          String?
   requestable    Boolean  @default(false)
@@ -535,8 +573,12 @@ model Maintenance {
   typeId         Int?
   title          String
   supplierId     Int?
+  responsibleId  Int?
   startDate      DateTime?
+  expectedCompletion DateTime?
   completionDate DateTime?
+  warrantyImprovement Boolean @default(false)
+  url            String?
   cost           Float?
   notes          String?
   repeat         String? // null | monthly | quarterly | yearly — completing schedules the next occurrence
@@ -546,6 +588,8 @@ model Maintenance {
   asset          Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
   type           MaintenanceType? @relation(fields: [typeId], references: [id])
   supplier       Supplier? @relation(fields: [supplierId], references: [id])
+  responsible    User?     @relation("MaintenanceResponsible", fields: [responsibleId], references: [id])
+  files          UploadedFile[]
 }
 
 model CheckoutAcceptance {
@@ -568,6 +612,8 @@ model AssetRequest {
   itemName     String
   qty          Int      @default(1)
   note         String?
+  startDate    DateTime?
+  endDate      DateTime?
   status       String   @default("pending") // pending | fulfilled | canceled
   requestedById Int
   fulfilledById Int?
@@ -598,9 +644,11 @@ model UploadedFile {
   size         Int
   data         Bytes
   assetId      Int?
+  maintenanceId Int?
   uploadedById Int?
   createdAt    DateTime @default(now())
   asset        Asset?   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  maintenance  Maintenance? @relation(fields: [maintenanceId], references: [id], onDelete: Cascade)
   uploadedBy   User?    @relation("FileUploadedBy", fields: [uploadedById], references: [id])
 }
 
@@ -623,4 +671,59 @@ model ApiToken {
   expiresAt  DateTime?
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LoginAttempt {
+  id         Int      @id @default(autoincrement())
+  username   String
+  ipAddress  String?
+  userAgent  String?
+  successful Boolean  @default(false)
+  createdAt  DateTime @default(now())
+}
+
+model BackupRecord {
+  id          Int      @id @default(autoincrement())
+  name        String
+  size        Int      @default(0)
+  data        Json
+  createdById Int?
+  createdAt   DateTime @default(now())
+  createdBy   User?    @relation("BackupCreatedBy", fields: [createdById], references: [id])
+}
+
+model ReportTemplate {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  kind      String // asset | component | consumable
+  name      String
+  config    Json
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LabelTemplate {
+  id            Int      @id @default(autoincrement())
+  name          String
+  widthMm       Float    @default(89)
+  heightMm      Float    @default(57)
+  titleTemplate String   @default("{COMPANY}")
+  fields        Json     @default("[\"name\",\"model\",\"serial\",\"tag\"]")
+  showQr        Boolean  @default(true)
+  showBarcode   Boolean  @default(true)
+  logoChoice    String   @default("none") // none | company | site
+  isActive      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model ImportFile {
+  id           Int      @id @default(autoincrement())
+  name         String
+  kind         String // assets | users | accessories | components | consumables | licenses
+  size         Int      @default(0)
+  content      String
+  uploadedById Int?
+  createdAt    DateTime @default(now())
+  uploadedBy   User?    @relation("ImportUploadedBy", fields: [uploadedById], references: [id])
 }
