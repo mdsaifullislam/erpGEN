@@ -92,6 +92,7 @@ export async function notifyCheckout(opts: {
   targetName?: string | null;
   needsAcceptance?: boolean;
   note?: string | null;
+  extraLines?: string[];
 }) {
   if (!opts.toEmail) return;
   if (!(await flagEnabled('checkout_notification'))) return;
@@ -106,6 +107,7 @@ export async function notifyCheckout(opts: {
     lines.push(base ? `${base}/account/accept` : '/account/accept');
   }
   if (opts.note) lines.push('', `Note: ${opts.note}`);
+  if (opts.extraLines?.length) lines.push('', ...opts.extraLines);
   await sendMail({ to: opts.toEmail, subject: `Checkout: ${opts.itemLabel}`, text: lines.join('\n') });
 }
 
@@ -121,10 +123,13 @@ export async function notifyCheckin(opts: { toEmail?: string | null; itemLabel: 
 
 export async function notifyAcceptanceResult(opts: { assetLabel: string; userName: string; accepted: boolean }) {
   const s = await getSettings().catch(() => ({} as Record<string, string>));
-  const alertEmail = s.alert_email;
-  if (!alertEmail) return;
+  const recipients: string[] = [];
+  if (s.alert_email) recipients.push(s.alert_email);
+  // Admin CC: copy acceptance results to the configured admin address.
+  if (s.admin_cc_email && (s.admin_cc_mode === 'acceptance' || s.admin_cc_mode === 'all')) recipients.push(s.admin_cc_email);
+  if (recipients.length === 0) return;
   await sendMail({
-    to: alertEmail,
+    to: recipients,
     subject: `Item ${opts.accepted ? 'accepted' : 'declined'}: ${opts.assetLabel}`,
     text: `${opts.userName} has ${opts.accepted ? 'accepted' : 'declined'} the checkout of ${opts.assetLabel}.`,
   });

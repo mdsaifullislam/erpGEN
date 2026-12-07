@@ -840,7 +840,7 @@ export async function revokeApiTokenAction(id: number) {
 export async function sendExpirationAlertsAction() {
   const user = await requirePermission('settings.manage');
   const settings = await getSettings();
-  const days = 30;
+  const days = parseInt(settings.expiring_alert_days || '30', 10);
   const data = await getExpiringItems(days);
   const total = data.expiringLicenses.length + data.warrantyAssets.length + data.overdueAssets.length;
   const sent = settings.alert_email
@@ -903,4 +903,34 @@ export async function cloneConsumableAction(id: number) {
   await logAction({ userId: user.id, actionType: 'create', itemType: 'Consumable', itemId: copy.id, itemLabel: copy.name, note: `Cloned from #${id}` });
   revalidatePath('/consumables');
   redirect(`/consumables/${copy.id}`);
+}
+
+/** Dashboard low-stock "Adjust Qty": add/remove stock for accessories, components, consumables. */
+export async function adjustQtyAction(formData: FormData) {
+  const user = await requirePermission('accessories.edit');
+  const module = String(formData.get('module') ?? '');
+  const id = parseInt(String(formData.get('id') ?? ''), 10);
+  const delta = parseInt(String(formData.get('delta') ?? ''), 10);
+  if (!id || Number.isNaN(delta) || delta === 0) redirect('/');
+  if (module === 'accessories') {
+    const row = await prisma.accessory.findUnique({ where: { id } });
+    if (row) {
+      await prisma.accessory.update({ where: { id }, data: { qty: Math.max(0, row.qty + delta) } });
+      await logAction({ userId: user.id, actionType: 'update', itemType: 'Accessory', itemId: id, itemLabel: row.name, note: `Quantity adjusted by ${delta > 0 ? '+' : ''}${delta} → ${Math.max(0, row.qty + delta)}` });
+    }
+  } else if (module === 'components') {
+    const row = await prisma.component.findUnique({ where: { id } });
+    if (row) {
+      await prisma.component.update({ where: { id }, data: { qty: Math.max(0, row.qty + delta) } });
+      await logAction({ userId: user.id, actionType: 'update', itemType: 'Component', itemId: id, itemLabel: row.name, note: `Quantity adjusted by ${delta > 0 ? '+' : ''}${delta} → ${Math.max(0, row.qty + delta)}` });
+    }
+  } else if (module === 'consumables') {
+    const row = await prisma.consumable.findUnique({ where: { id } });
+    if (row) {
+      await prisma.consumable.update({ where: { id }, data: { qty: Math.max(0, row.qty + delta) } });
+      await logAction({ userId: user.id, actionType: 'update', itemType: 'Consumable', itemId: id, itemLabel: row.name, note: `Quantity adjusted by ${delta > 0 ? '+' : ''}${delta} → ${Math.max(0, row.qty + delta)}` });
+    }
+  }
+  revalidatePath('/');
+  redirect('/');
 }

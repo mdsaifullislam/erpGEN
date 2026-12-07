@@ -21,11 +21,17 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
   const now = new Date();
   const settings = await getSettings();
   const threshold = parseInt(settings.low_stock_threshold || '3', 10);
-  const horizon30 = new Date(now.getTime() + 30 * DAY);
+  const invPct = parseInt(settings.inventory_alert_threshold || '0', 10);
+  const expiringDays = parseInt(settings.expiring_alert_days || '30', 10);
+  const dueWarnDays = parseInt(settings.due_checkin_warning_days || '7', 10);
+  const auditWarnDays = parseInt(settings.audit_warning_days || '14', 10);
+  const horizon30 = new Date(now.getTime() + expiringDays * DAY);
+  const dueHorizon = new Date(now.getTime() + dueWarnDays * DAY);
+  const auditHorizon = new Date(now.getTime() + auditWarnDays * DAY);
   const canManageRequests = hasPermission(user, 'assets.checkout');
 
   const [
-    myAcceptances, pendingRequests, overdue, accessories, consumables, components,
+    myAcceptances, pendingRequests, overdue, dueSoon, auditDue, accessories, consumables, components,
     licensesExpiring, warrantyAssetsRaw,
   ] = await Promise.all([
     prisma.checkoutAcceptance.findMany({
@@ -46,6 +52,17 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
       where: { deletedAt: null, expectedCheckin: { not: null, lt: now }, assignedToId: { not: null } },
       include: { assignedTo: true },
       orderBy: { expectedCheckin: 'asc' },
+      take: 10,
+    }),
+    prisma.asset.findMany({
+      where: { deletedAt: null, expectedCheckin: { not: null, gte: now, lte: dueHorizon }, assignedToId: { not: null } },
+      include: { assignedTo: true },
+      orderBy: { expectedCheckin: 'asc' },
+      take: 10,
+    }),
+    prisma.asset.findMany({
+      where: { deletedAt: null, nextAuditDate: { not: null, lte: auditHorizon } },
+      orderBy: { nextAuditDate: 'asc' },
       take: 10,
     }),
     prisma.accessory.findMany({ select: { id: true, name: true, qty: true, minQty: true, checkouts: { where: { checkedInAt: null }, select: { qty: true } } } }),
@@ -90,9 +107,28 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
       href: `/hardware/${a.id}/checkin`,
     });
   }
+  for (const a of dueSoon) {
+    const d = days(a.expectedCheckin as Date);
+    items.push({
+      id: `due-${a.id}`, icon: '📅', severity: 'info',
+      title: `Due for checkin: ${a.assetTag}`,
+      detail: `${a.name} — due back in ${d} day(s) from ${a.assignedTo?.name ?? '—'}.`,
+      href: `/hardware/${a.id}/checkin`,
+    });
+  }
+  for (const a of auditDue) {
+    const d = days(a.nextAuditDate as Date);
+    items.push({
+      id: `audit-${a.id}`, icon: '🔍', severity: d < 0 ? 'warning' : 'info',
+      title: `Audit due: ${a.assetTag}`,
+      detail: d < 0 ? `${a.name} — audit was due ${-d} day(s) ago.` : `${a.name} — audit due in ${d} day(s).`,
+      href: `/hardware/${a.id}?tab=audits`,
+    });
+  }
+  const lowLimit = (total: number, minQty: number | null) => Math.max(minQty ?? threshold, invPct > 0 ? Math.ceil((invPct / 100) * total) : 0);
   for (const a of accessories) {
     const remaining = a.qty - a.checkouts.reduce((s, c) => s + c.qty, 0);
-    if (remaining <= (a.minQty ?? threshold)) {
+    if (remaining <= lowLimit(a.qty, a.minQty)) {
       items.push({
         id: `low-acc-${a.id}`, icon: '🖱️', severity: 'warning',
         title: `Low stock: ${a.name}`,
@@ -102,7 +138,7 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
     }
   }
   for (const c of consumables) {
-    if (c.qty <= (c.minQty ?? threshold)) {
+    if (c.qty <= lowLimit(c.qty, c.minQty)) {
       items.push({
         id: `low-con-${c.id}`, icon: '🧴', severity: c.qty === 0 ? 'danger' : 'warning',
         title: `Low stock: ${c.name}`,
@@ -113,7 +149,7 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
   }
   for (const c of components) {
     const remaining = c.qty - c.assets.reduce((s, x) => s + x.qty, 0);
-    if (remaining <= (c.minQty ?? threshold)) {
+    if (remaining <= lowLimit(c.qty, c.minQty)) {
       items.push({
         id: `low-comp-${c.id}`, icon: '🧩', severity: 'warning',
         title: `Low stock: ${c.name}`,

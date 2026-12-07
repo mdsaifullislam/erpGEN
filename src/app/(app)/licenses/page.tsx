@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { fmtDate } from '@/lib/utils';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import ColumnChooser from '@/components/ColumnChooser';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,12 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
         <CreateButton href="/licenses/new" label="Create New" />
       </PageHeader>
       {error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{error}</div>}
+      <div className="flex justify-end mb-2">
+        <ColumnChooser storageKey="cols-licenses" columns={[
+          { key: 'key', label: 'Product Key' }, { key: 'expires', label: 'Expiration' },
+          { key: 'manufacturer', label: 'Manufacturer' }, { key: 'total', label: 'Total Seats' }, { key: 'avail', label: 'Available' },
+        ]} />
+      </div>
       <form method="get" className="mb-3 flex gap-2">
         <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>
@@ -27,7 +34,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
       <div className="card">
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Name</th><th>Product Key</th><th>Expiration</th><th>Manufacturer</th><th>Total</th><th>Avail</th><th>% Remaining</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th data-col="key">Product Key</th><th data-col="expires">Expiration</th><th data-col="manufacturer">Manufacturer</th><th data-col="total">Total</th><th data-col="avail">Avail</th><th>% Remaining</th><th>Actions</th></tr></thead>
             <tbody>
               {licenses.map((l) => {
                 const used = l.licenseSeats.filter((s) => s.assetId || s.assignedToId).length;
@@ -36,11 +43,11 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                 return (
                   <tr key={l.id}>
                     <td><Link className="link font-medium" href={`/licenses/${l.id}`}>{l.name}</Link></td>
-                    <td className="font-mono text-xs">{l.productKey ?? '—'}</td>
-                    <td>{fmtDate(l.expirationDate)}</td>
-                    <td>{l.manufacturer?.name ?? '—'}</td>
-                    <td>{l.seats}</td>
-                    <td>{avail}</td>
+                    <td data-col="key" className="font-mono text-xs">{l.productKey ?? '—'}</td>
+                    <td data-col="expires">{fmtDate(l.expirationDate)}</td>
+                    <td data-col="manufacturer">{l.manufacturer?.name ?? '—'}</td>
+                    <td data-col="total">{l.seats}</td>
+                    <td data-col="avail">{avail}</td>
                     <td>
                       <div className="w-28 bg-gray-200 rounded h-2 inline-block align-middle mr-2"><div className="bg-[#3c8dbc] h-2 rounded" style={{ width: `${pct}%` }} /></div>
                       {pct}%

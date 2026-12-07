@@ -5,6 +5,7 @@ import { fmtDate, fmtDateTime } from '@/lib/utils';
 import { PieChart, DonutChart, CHART_PALETTE, type Slice } from '@/components/Chart';
 import PageHeader from '@/components/PageHeader';
 import { quickCheckinAssetAction } from '@/lib/actions/assets';
+import { adjustQtyAction } from '@/lib/actions/modules';
 
 export const dynamic = 'force-dynamic';
 
@@ -142,17 +143,19 @@ export default async function DashboardPage() {
     .sort((a, b) => a.end.getTime() - b.end.getTime())
     .slice(0, 5);
 
-  const lowItems: { kind: string; id: number; name: string; remaining: number; min: number; href: string }[] = [];
+  const invPct = parseInt(settings.inventory_alert_threshold || '0', 10);
+  const lowLimit = (total: number, minQty: number | null) => Math.max(minQty ?? threshold, invPct > 0 ? Math.ceil((invPct / 100) * total) : 0);
+  const lowItems: { kind: string; id: number; name: string; remaining: number; total: number; min: number; href: string; adjustModule: string }[] = [];
   for (const a of accessoriesAll) {
     const remaining = a.qty - a.checkouts.reduce((s, c) => s + c.qty, 0);
-    if (remaining <= (a.minQty ?? threshold)) lowItems.push({ kind: 'Accessory', id: a.id, name: a.name, remaining, min: a.minQty ?? threshold, href: `/accessories/${a.id}` });
+    if (remaining <= lowLimit(a.qty, a.minQty)) lowItems.push({ kind: 'Accessory', id: a.id, name: a.name, remaining, total: a.qty, min: a.minQty ?? threshold, href: `/accessories/${a.id}`, adjustModule: 'accessories' });
   }
   for (const c of consumablesAll) {
-    if (c.qty <= (c.minQty ?? threshold)) lowItems.push({ kind: 'Consumable', id: c.id, name: c.name, remaining: c.qty, min: c.minQty ?? threshold, href: `/consumables/${c.id}` });
+    if (c.qty <= lowLimit(c.qty, c.minQty)) lowItems.push({ kind: 'Consumable', id: c.id, name: c.name, remaining: c.qty, total: c.qty, min: c.minQty ?? threshold, href: `/consumables/${c.id}`, adjustModule: 'consumables' });
   }
   for (const c of componentsAll) {
     const remaining = c.qty - c.assets.reduce((s, x) => s + x.qty, 0);
-    if (remaining <= (c.minQty ?? threshold)) lowItems.push({ kind: 'Component', id: c.id, name: c.name, remaining, min: c.minQty ?? threshold, href: `/components/${c.id}` });
+    if (remaining <= lowLimit(c.qty, c.minQty)) lowItems.push({ kind: 'Component', id: c.id, name: c.name, remaining, total: c.qty, min: c.minQty ?? threshold, href: `/components/${c.id}`, adjustModule: 'components' });
   }
 
   const nearlyFullLicenses = licensesWithSeats
@@ -298,16 +301,31 @@ export default async function DashboardPage() {
               ) : (
                 <div className="overflow-x-auto">
                   <table className="table table-striped">
-                    <thead><tr><th>Item</th><th>Type</th><th>Remaining</th><th>Min</th></tr></thead>
+                    <thead><tr><th>Item</th><th>Type</th><th>Remaining</th><th>Min</th><th>Adjust Qty</th></tr></thead>
                     <tbody>
-                      {lowItems.slice(0, 8).map((i) => (
+                      {lowItems.slice(0, 8).map((i) => {
+                        const pct = i.total > 0 ? Math.round((i.remaining / i.total) * 1000) / 10 : 0;
+                        return (
                         <tr key={`${i.kind}-${i.id}`}>
                           <td><Link className="link" href={i.href}>{i.name}</Link></td>
                           <td>{i.kind}</td>
-                          <td><span className={`badge ${i.remaining === 0 ? 'bg-red-500' : 'bg-amber-500'}`}>{i.remaining}</span></td>
+                          <td>
+                            <span className={`badge ${i.remaining === 0 ? 'bg-red-500' : 'bg-amber-500'}`}>{i.remaining}</span>
+                            <div className="w-24 bg-gray-200 rounded h-2 mt-1"><div className={`h-2 rounded ${pct <= 10 ? 'bg-red-500' : 'bg-amber-500'}`} style={{ width: `${Math.max(2, pct)}%` }} /></div>
+                            <span className="text-xs text-gray-500">{pct}% of {i.total}</span>
+                          </td>
                           <td>{i.min}</td>
+                          <td>
+                            <form action={adjustQtyAction} className="flex gap-1">
+                              <input type="hidden" name="module" value={i.adjustModule} />
+                              <input type="hidden" name="id" value={i.id} />
+                              <input type="number" name="delta" className="input !w-20 !py-1" placeholder="+/-" required />
+                              <button className="btn btn-default btn-sm" type="submit">Adjust</button>
+                            </form>
+                          </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

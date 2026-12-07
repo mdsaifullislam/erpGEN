@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
-import { fmtDate } from '@/lib/utils';
+import { fmtDate, relativeTime } from '@/lib/utils';
 import { deleteUserAction, restoreUserAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export default async function PersonDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
-  const tab = ['assets', 'licenses', 'accessories', 'consumables', 'history'].includes(tabParam ?? '') ? (tabParam as string) : 'assets';
+  const tab = ['assets', 'licenses', 'accessories', 'consumables', 'eulas', 'managed', 'history'].includes(tabParam ?? '') ? (tabParam as string) : 'assets';
   const user = await prisma.user.findUnique({
     where: { id: parseInt(id, 10) },
     include: {
@@ -24,6 +24,12 @@ export default async function PersonDetail({ params, searchParams }: { params: P
     },
   });
   if (!user) notFound();
+  const eulas = tab === 'eulas'
+    ? await prisma.checkoutAcceptance.findMany({ where: { assignedToId: user.id }, include: { asset: { include: { model: { include: { category: true } } } } }, orderBy: { createdAt: 'desc' }, take: 100 })
+    : [];
+  const managedUsers = tab === 'managed'
+    ? await prisma.user.findMany({ where: { managerId: user.id, deletedAt: null }, orderBy: { name: 'asc' } })
+    : [];
   const logs = tab === 'history'
     ? await prisma.actionLog.findMany({ where: { OR: [{ userId: user.id }, { targetType: 'User', targetId: user.id }] }, include: { user: true }, orderBy: { createdAt: 'desc' }, take: 50 })
     : [];
@@ -53,6 +59,14 @@ export default async function PersonDetail({ params, searchParams }: { params: P
             <div className="flex justify-between"><span className="text-gray-500">Company</span>{user.company?.name ?? '—'}</div>
             <div className="flex justify-between"><span className="text-gray-500">Manager</span>{user.manager?.name ?? '—'}</div>
             <div className="flex justify-between"><span className="text-gray-500">Groups</span>{user.groups.map((g) => g.group.name).join(', ') || '—'}</div>
+            <div className="flex justify-between"><span className="text-gray-500">Start Date</span>{fmtDate(user.startDate)}</div>
+            <div className="flex justify-between"><span className="text-gray-500">End Date</span>{fmtDate(user.endDate)}</div>
+            <div className="flex justify-between"><span className="text-gray-500">Last Login</span>{relativeTime(user.lastLoginAt)}</div>
+            <div className="flex justify-between"><span className="text-gray-500">2FA Active</span>{user.twoFactorEnabled ? 'Yes' : 'No'}</div>
+            <div className="flex justify-between"><span className="text-gray-500">VIP</span>{user.vip ? 'Yes' : 'No'}</div>
+            <div className="flex justify-between"><span className="text-gray-500">Remote</span>{user.remote ? 'Yes' : 'No'}</div>
+            <div className="flex justify-between"><span className="text-gray-500">Auto-Assign Licenses</span>{user.autoAssignLicenses ? 'Yes' : 'No'}</div>
+            <div className="flex justify-between"><span className="text-gray-500">Login Enabled</span>{user.activated ? 'Yes' : 'No'}</div>
             <div className="flex justify-between"><span className="text-gray-500">Created</span>{fmtDate(user.createdAt)}</div>
           </div>
         </div>
@@ -63,6 +77,8 @@ export default async function PersonDetail({ params, searchParams }: { params: P
               ['licenses', 'Licenses', user.seatsAssigned.length],
               ['accessories', 'Accessories', user.accessoryCheckouts.length],
               ['consumables', 'Consumables', user.consumableAssignments.length],
+              ['eulas', 'EULAs', 0],
+              ['managed', 'Managed Users', 0],
               ['history', 'History', 0],
             ].map(([key, label, count]) => (
               <Link key={key as string} href={`/people/${user.id}?tab=${key}`} className={tab === key ? 'active' : ''}>
@@ -128,6 +144,37 @@ export default async function PersonDetail({ params, searchParams }: { params: P
                     </tr>
                   ))}
                   {user.consumableAssignments.length === 0 && <tr><td colSpan={3} className="text-center text-gray-500 py-4">No consumables assigned.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {tab === 'eulas' && (
+              <table className="table table-striped">
+                <thead><tr><th>Asset</th><th>Category</th><th>Status</th><th>Signature</th><th>Date</th></tr></thead>
+                <tbody>
+                  {eulas.map((a) => (
+                    <tr key={a.id}>
+                      <td><Link className="link" href={`/hardware/${a.assetId}`}>{a.asset.assetTag} — {a.asset.name}</Link></td>
+                      <td>{a.asset.model.category?.name ?? '—'}</td>
+                      <td>{a.acceptedAt ? '✅ Accepted' : a.declinedAt ? '❌ Declined' : '⏳ Pending'}</td>
+                      <td className="italic">{a.signatureName ?? '—'}</td>
+                      <td>{fmtDate(a.acceptedAt ?? a.declinedAt ?? a.createdAt)}</td>
+                    </tr>
+                  ))}
+                  {eulas.length === 0 && <tr><td colSpan={5} className="text-center text-gray-500 py-4">No EULA acceptances for this user.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {tab === 'managed' && (
+              <table className="table table-striped">
+                <thead><tr><th>Name</th><th>Username</th><th>Title</th><th>Email</th></tr></thead>
+                <tbody>
+                  {managedUsers.map((u) => (
+                    <tr key={u.id}>
+                      <td><Link className="link" href={`/people/${u.id}`}>{u.name}</Link></td>
+                      <td>{u.username}</td><td>{u.jobTitle ?? '—'}</td><td>{u.email}</td>
+                    </tr>
+                  ))}
+                  {managedUsers.length === 0 && <tr><td colSpan={4} className="text-center text-gray-500 py-4">This user manages nobody.</td></tr>}
                 </tbody>
               </table>
             )}

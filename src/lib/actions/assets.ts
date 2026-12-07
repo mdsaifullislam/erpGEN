@@ -242,6 +242,21 @@ export async function cloneAssetAction(id: number) {
   redirect(`/hardware/${copy.id}`);
 }
 
+/** Custom-field values flagged "include in emails" for an asset (Snipe-IT parity). */
+async function emailCustomFieldLines(assetId: number): Promise<string[]> {
+  const asset = await prisma.asset.findUnique({
+    where: { id: assetId },
+    include: { model: { include: { fieldset: { include: { fields: true } } } } },
+  });
+  if (!asset) return [];
+  const cf = (asset.customFields as Record<string, string>) ?? {};
+  const lines: string[] = [];
+  for (const f of asset.model.fieldset?.fields ?? []) {
+    if (f.includeInEmails && cf[f.name]) lines.push(`${f.name}: ${cf[f.name]}`);
+  }
+  return lines;
+}
+
 export async function checkoutAssetAction(id: number, formData: FormData) {
   const user = await requirePermission('assets.checkout');
   const asset = await prisma.asset.findUnique({ where: { id }, include: { model: { include: { category: true } } } });
@@ -299,6 +314,7 @@ export async function checkoutAssetAction(id: number, formData: FormData) {
   await notifyCheckout({
     toEmail: targetEmail, itemLabel: `${asset.name} (${asset.assetTag})`,
     targetName: targetLabel, needsAcceptance, note,
+    extraLines: await emailCustomFieldLines(id),
   });
   await fireWebhook('checkout', {
     itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`,

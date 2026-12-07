@@ -14,7 +14,7 @@ export default async function AdminAlertsPage({ searchParams }: { searchParams: 
   const sp = await searchParams;
   const settings = await getSettings();
   const mailReady = await isMailConfigured();
-  const data = await getExpiringItems(30);
+  const data = await getExpiringItems(parseInt(settings.expiring_alert_days || '30', 10));
   const total = data.expiringLicenses.length + data.warrantyAssets.length + data.overdueAssets.length;
   return (
     <div>

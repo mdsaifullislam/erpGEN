@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
-import { fmtMoney, fmtDate, currentValue } from '@/lib/utils';
+import { fmtMoney, fmtDate, currentValue, displayName } from '@/lib/utils';
+import { getCurrentUser } from '@/lib/auth';
+import { getSettings } from '@/lib/settings';
+import ColumnChooser from '@/components/ColumnChooser';
 import { bulkCheckoutAction, bulkCheckinAction, bulkEditAction, bulkDeleteAction, bulkLabelsAction } from '@/lib/actions/assets';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
 
@@ -13,6 +16,7 @@ export default async function HardwareListPage({
   searchParams: Promise<{ q?: string; tag?: string; filter?: string; status?: string; category?: string; model?: string; location?: string; company?: string; supplier?: string; department?: string }>;
 }) {
   const sp = await searchParams;
+  const [me, settings] = await Promise.all([getCurrentUser(), getSettings()]);
   if (sp.tag) {
     const found = await prisma.asset.findUnique({ where: { assetTag: sp.tag.trim() } });
     if (found) redirect(`/hardware/${found.id}`);
@@ -37,6 +41,10 @@ export default async function HardwareListPage({
   if (sp.location) where.locationId = parseInt(sp.location, 10);
   if (sp.company) where.companyId = parseInt(sp.company, 10);
   if (sp.supplier) where.supplierId = parseInt(sp.supplier, 10);
+  // Full multiple companies: non-superadmins only see their own company's items.
+  if (settings.full_multiple_companies === '1' && me && me.role !== 'superadmin' && me.companyId) {
+    where.companyId = me.companyId;
+  }
   if (sp.department) where.assignedTo = { departmentId: parseInt(sp.department, 10) };
   if (sp.category) where.model = { categoryId: parseInt(sp.category, 10) };
   if (sp.q) {
@@ -89,6 +97,22 @@ export default async function HardwareListPage({
         <Link href="/import" className="btn btn-default">Import Assets</Link>
         <CreateButton href="/hardware/new" label="Create New" />
       </PageHeader>
+
+      <div className="flex flex-wrap gap-2 mb-3 items-center">
+        {statuses.filter((st) => st.showInNav).map((st) => (
+          <Link key={st.id} href={`/hardware?status=${st.id}`} className="btn btn-default btn-sm">
+            <span className="inline-block w-2.5 h-2.5 rounded-full mr-1" style={{ background: st.color }} />{st.name}
+          </Link>
+        ))}
+        <span className="ml-auto">
+          <ColumnChooser storageKey="cols-hardware" columns={[
+            { key: 'image', label: 'Image' }, { key: 'company', label: 'Company' }, { key: 'serial', label: 'Serial' },
+            { key: 'modelno', label: 'Model No.' }, { key: 'category', label: 'Category' }, { key: 'manufacturer', label: 'Manufacturer' },
+            { key: 'supplier', label: 'Supplier' }, { key: 'purchasedate', label: 'Purchase Date' }, { key: 'purchasecost', label: 'Purchase Cost' },
+            { key: 'bookvalue', label: 'Book Value' }, { key: 'ordernumber', label: 'Order Number' }, { key: 'expectedcheckin', label: 'Expected Checkin' },
+          ]} />
+        </span>
+      </div>
 
       <form method="get" className="card mb-3">
         <div className="card-body flex flex-wrap gap-2 items-end">
@@ -182,9 +206,9 @@ export default async function HardwareListPage({
             <table className="table table-striped">
               <thead>
                 <tr>
-                  <th></th><th>Image</th><th>Asset Tag</th><th>Asset Name</th><th>Company</th><th>Serial</th><th>Model</th><th>Model No.</th><th>Category</th>
-                  <th>Status</th><th>Checked Out To</th><th>Location</th><th>Manufacturer</th><th>Supplier</th><th>Purchase Date</th>
-                  <th>Purchase Cost</th><th>Book Value</th><th>Order Number</th><th>Expected Checkin</th>
+                  <th></th><th data-col="image">Image</th><th>Asset Tag</th><th>Asset Name</th><th data-col="company">Company</th><th data-col="serial">Serial</th><th>Model</th><th data-col="modelno">Model No.</th><th data-col="category">Category</th>
+                  <th>Status</th><th>Checked Out To</th><th>Location</th><th data-col="manufacturer">Manufacturer</th><th data-col="supplier">Supplier</th><th data-col="purchasedate">Purchase Date</th>
+                  <th data-col="purchasecost">Purchase Cost</th><th data-col="bookvalue">Book Value</th><th data-col="ordernumber">Order Number</th><th data-col="expectedcheckin">Expected Checkin</th>
                   {listFields.map((f) => <th key={f.id}>{f.name}</th>)}
                   <th>Checkin/Checkout</th><th>Actions</th>
                 </tr>
@@ -195,24 +219,24 @@ export default async function HardwareListPage({
                   return (
                   <tr key={a.id}>
                     <td><input type="checkbox" name="ids" value={a.id} className="h-4 w-4" /></td>
-                    <td>{a.imageUrl ? <img src={a.imageUrl} alt="" className="h-9 w-9 object-cover rounded" /> : <span className="text-gray-300">🖼️</span>}</td>
+                    <td data-col="image">{a.imageUrl ? <img src={a.imageUrl} alt="" className="h-9 w-9 object-cover rounded" /> : <span className="text-gray-300">🖼️</span>}</td>
                     <td><Link className="link font-medium" href={`/hardware/${a.id}`}>{a.assetTag}</Link></td>
                     <td>{a.name}</td>
-                    <td>{a.company?.name ?? '—'}</td>
-                    <td>{a.serial ?? '—'}</td>
+                    <td data-col="company">{a.company?.name ?? '—'}</td>
+                    <td data-col="serial">{a.serial ?? '—'}</td>
                     <td>{a.model.name}</td>
-                    <td>{a.model.modelNumber ?? '—'}</td>
-                    <td>{a.model.category?.name ?? '—'}</td>
+                    <td data-col="modelno">{a.model.modelNumber ?? '—'}</td>
+                    <td data-col="category">{a.model.category?.name ?? '—'}</td>
                     <td><span className="badge" style={{ background: a.status.color }}>{a.status.name}</span></td>
-                    <td>{a.assignedTo ? a.assignedTo.name : a.assignedLocationId ? '📍 Location' : a.assignedAssetId ? '💻 Asset' : '—'}</td>
+                    <td>{a.assignedTo ? displayName(a.assignedTo.name, settings.name_display_format) : a.assignedLocationId ? '📍 Location' : a.assignedAssetId ? '💻 Asset' : '—'}</td>
                     <td>{a.location?.name ?? '—'}</td>
-                    <td>{a.model.manufacturer?.name ?? '—'}</td>
-                    <td>{a.supplier?.name ?? '—'}</td>
-                    <td className="whitespace-nowrap">{fmtDate(a.purchaseDate)}</td>
-                    <td>{fmtMoney(a.purchaseCost)}</td>
-                    <td>{fmtMoney(currentValue(a.purchaseCost, a.purchaseDate, a.model.depreciation?.months ?? null))}</td>
-                    <td>{a.orderNumber ?? '—'}</td>
-                    <td className="whitespace-nowrap">{a.expectedCheckin ? <span className={a.expectedCheckin < new Date() ? 'text-red-600 font-semibold' : ''}>{fmtDate(a.expectedCheckin)}</span> : '—'}</td>
+                    <td data-col="manufacturer">{a.model.manufacturer?.name ?? '—'}</td>
+                    <td data-col="supplier">{a.supplier?.name ?? '—'}</td>
+                    <td data-col="purchasedate" className="whitespace-nowrap">{fmtDate(a.purchaseDate)}</td>
+                    <td data-col="purchasecost">{fmtMoney(a.purchaseCost)}</td>
+                    <td data-col="bookvalue">{fmtMoney(currentValue(a.purchaseCost, a.purchaseDate, a.model.depreciation?.months ?? null, a.model.depreciation?.floor ?? null))}</td>
+                    <td data-col="ordernumber">{a.orderNumber ?? '—'}</td>
+                    <td data-col="expectedcheckin" className="whitespace-nowrap">{a.expectedCheckin ? <span className={a.expectedCheckin < new Date() ? 'text-red-600 font-semibold' : ''}>{fmtDate(a.expectedCheckin)}</span> : '—'}</td>
                     {listFields.map((f) => <td key={f.id}>{cf[f.name] ?? '—'}</td>)}
                     <td>
                       {a.assignedToId || a.assignedLocationId || a.assignedAssetId ? (

@@ -26,6 +26,38 @@ export default async function EntityListPage({
   const where = q ? { name: { contains: q, mode: 'insensitive' } } : {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rows: any[] = await delegate.findMany({ where, orderBy: { id: 'asc' }, take: 500 }).catch(() => delegate.findMany({ orderBy: { id: 'asc' }, take: 500 }));
+  // Per-type usage counts for locations & companies (Snipe-IT shows counts on these lists).
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const counts = new Map<number, any>();
+  if (entity === 'locations' && rows.length) {
+    const ids = rows.map((r) => r.id);
+    const [assets, users, children] = await Promise.all([
+      prisma.asset.groupBy({ by: ['locationId'], where: { locationId: { in: ids }, deletedAt: null }, _count: true }),
+      prisma.user.groupBy({ by: ['locationId'], where: { locationId: { in: ids }, deletedAt: null }, _count: true }),
+      prisma.location.groupBy({ by: ['parentId'], where: { parentId: { in: ids } }, _count: true }),
+    ]);
+    for (const r of rows) counts.set(r.id, {
+      Assets: assets.find((a) => a.locationId === r.id)?._count ?? 0,
+      Users: users.find((a) => a.locationId === r.id)?._count ?? 0,
+      'Child Locations': children.find((a) => a.parentId === r.id)?._count ?? 0,
+    });
+  }
+  if (entity === 'companies' && rows.length) {
+    const ids = rows.map((r) => r.id);
+    const [assets, users, licenses, accessories] = await Promise.all([
+      prisma.asset.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, deletedAt: null }, _count: true }),
+      prisma.user.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, deletedAt: null }, _count: true }),
+      prisma.license.groupBy({ by: ['companyId'], where: { companyId: { in: ids } }, _count: true }),
+      prisma.accessory.groupBy({ by: ['companyId'], where: { companyId: { in: ids }, deletedAt: null }, _count: true }),
+    ]);
+    for (const r of rows) counts.set(r.id, {
+      Assets: assets.find((a) => a.companyId === r.id)?._count ?? 0,
+      Users: users.find((a) => a.companyId === r.id)?._count ?? 0,
+      Licenses: licenses.find((a) => a.companyId === r.id)?._count ?? 0,
+      Accessories: accessories.find((a) => a.companyId === r.id)?._count ?? 0,
+    });
+  }
+  const countLabels = counts.size ? Object.keys(counts.get(rows[0]?.id) ?? {}) : [];
 
   return (
     <div>
@@ -45,6 +77,7 @@ export default async function EntityListPage({
               <tr>
                 <th>ID</th>
                 {def.columns.map((c) => <th key={c.key}>{c.label}</th>)}
+                {countLabels.map((l) => <th key={l}>{l}</th>)}
                 <th className="text-right">Actions</th>
               </tr>
             </thead>
@@ -60,6 +93,7 @@ export default async function EntityListPage({
                       </td>
                     );
                   })}
+                  {countLabels.map((l) => <td key={l}>{counts.get(r.id)?.[l] ?? 0}</td>)}
                   <td className="text-right whitespace-nowrap">
                     <Link href={`/settings/${entity}/${r.id}/edit`} className="btn btn-default btn-sm mr-1">Edit</Link>
                     <form action={deleteEntityAction.bind(null, entity, r.id)} className="inline">
@@ -69,7 +103,7 @@ export default async function EntityListPage({
                 </tr>
               ))}
               {rows.length === 0 && (
-                <tr><td colSpan={def.columns.length + 2} className="text-center text-gray-500 py-6">No {def.plural.toLowerCase()} found.</td></tr>
+                <tr><td colSpan={def.columns.length + 2 + countLabels.length} className="text-center text-gray-500 py-6">No {def.plural.toLowerCase()} found.</td></tr>
               )}
             </tbody>
           </table>
