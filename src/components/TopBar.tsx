@@ -2,8 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useRef, useEffect } from 'react';
-
-export interface LowItem { id: number; kind: string; name: string; remaining: number; total: number }
+import type { NotificationItem } from '@/lib/notifications';
 
 function useDropdown() {
   const [open, setOpen] = useState(false);
@@ -18,19 +17,25 @@ function useDropdown() {
   return { open, setOpen, ref };
 }
 
+const SEV_DOT: Record<NotificationItem['severity'], string> = {
+  danger: 'bg-red-500',
+  warning: 'bg-amber-500',
+  info: 'bg-sky-500',
+};
+
 export default function TopBar({
   siteName,
   userName,
   userRole,
   userId,
-  lowItems,
+  notifications,
   logoutAction,
 }: {
   siteName: string;
   userName: string;
   userRole: string;
   userId: number;
-  lowItems: LowItem[];
+  notifications: NotificationItem[];
   logoutAction: () => Promise<void>;
 }) {
   const create = useDropdown();
@@ -38,7 +43,15 @@ export default function TopBar({
   const userMenu = useDropdown();
 
   return (
-    <header className="bg-[#3c8dbc] text-white flex items-center gap-3 px-4 h-[52px] sticky top-0 z-40 shadow">
+    <header className="bg-[#3c8dbc] text-white flex items-center gap-2 sm:gap-3 px-3 sm:px-4 h-[52px] sticky top-0 z-40 shadow print:hidden">
+      <button
+        type="button"
+        className="lg:hidden px-2 py-1 text-xl leading-none"
+        aria-label="Toggle menu"
+        onClick={() => document.dispatchEvent(new CustomEvent('erpgen:toggle-sidebar'))}
+      >
+        ☰
+      </button>
       <Link href="/" className="font-bold text-lg tracking-tight whitespace-nowrap">
         {siteName}
       </Link>
@@ -50,8 +63,9 @@ export default function TopBar({
         <Link href="/components" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Components">🧩</Link>
         <Link href="/people" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Users">👥</Link>
       </nav>
-      <form action="/hardware" method="get" className="hidden md:flex items-center ml-2">
-        <input name="tag" placeholder="Lookup by Asset Tag" className="h-9 px-3 rounded-l text-sm text-gray-800 w-52 focus:outline-none" />
+      {/* Omnibox: searches everything; an exact asset tag jumps straight to the asset. */}
+      <form action="/search" method="get" className="hidden md:flex items-center ml-2">
+        <input name="q" placeholder="Search assets, people, licenses…" className="h-9 px-3 rounded-l text-sm text-gray-800 w-56 focus:outline-none" />
         <button className="h-9 px-3 bg-[#367fa9] rounded-r text-sm" type="submit">Search</button>
       </form>
       <div className="flex-1" />
@@ -77,28 +91,39 @@ export default function TopBar({
         )}
       </div>
       <div className="relative" ref={alerts.ref}>
-        <button className="relative px-2 py-1" onClick={() => alerts.setOpen(!alerts.open)} title="Alerts">
+        <button className="relative px-2 py-1" onClick={() => alerts.setOpen(!alerts.open)} title="Notifications">
           <span className="text-lg">🔔</span>
-          {lowItems.length > 0 && (
-            <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] rounded-full px-1.5 py-0.5">{lowItems.length}</span>
+          {notifications.length > 0 && (
+            <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] rounded-full px-1.5 py-0.5">{notifications.length > 99 ? '99+' : notifications.length}</span>
           )}
         </button>
         {alerts.open && (
-          <div className="absolute right-0 mt-1 w-80 bg-white text-gray-800 rounded shadow-lg py-1 text-sm z-50 max-h-96 overflow-auto">
-            <div className="px-4 py-2 font-semibold border-b">Alerts {lowItems.length}</div>
-            {lowItems.length === 0 && <div className="px-4 py-3 text-gray-500">No low stock alerts</div>}
-            {lowItems.map((i) => {
-              const pct = i.total > 0 ? Math.max(0, Math.min(100, Math.round((i.remaining / i.total) * 100))) : 0;
-              return (
-                <div key={`${i.kind}-${i.id}`} className="px-4 py-2 border-b last:border-0">
-                  <div className="flex justify-between"><span>{i.name}</span><span className="text-gray-500">{pct}%</span></div>
-                  <div className="h-1.5 bg-gray-200 rounded mt-1">
-                    <div className="h-1.5 bg-red-500 rounded" style={{ width: `${pct}%` }} />
-                  </div>
-                  <div className="text-xs text-gray-400 capitalize">{i.kind} — {i.remaining} remaining</div>
-                </div>
-              );
-            })}
+          <div className="absolute right-0 mt-1 w-[22rem] max-w-[90vw] bg-white text-gray-800 rounded shadow-lg py-1 text-sm z-50 max-h-96 overflow-auto">
+            <div className="px-4 py-2 font-semibold border-b flex justify-between items-center">
+              <span>Notifications</span>
+              <span className="badge bg-red-500">{notifications.length}</span>
+            </div>
+            {notifications.length === 0 && <div className="px-4 py-3 text-gray-500">🎉 All clear — nothing needs attention.</div>}
+            {notifications.map((n) => (
+              <Link
+                key={n.id}
+                href={n.href}
+                className="flex gap-3 px-4 py-2 border-b last:border-0 hover:bg-gray-50"
+                onClick={() => alerts.setOpen(false)}
+              >
+                <span className="text-base leading-5">{n.icon}</span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2 font-medium">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${SEV_DOT[n.severity]}`} />
+                    <span className="truncate">{n.title}</span>
+                  </span>
+                  <span className="block text-xs text-gray-500 mt-0.5">{n.detail}</span>
+                </span>
+              </Link>
+            ))}
+            <Link href="/admin/alerts" className="block px-4 py-2 text-center link" onClick={() => alerts.setOpen(false)}>
+              View expiration alerts
+            </Link>
           </div>
         )}
       </div>

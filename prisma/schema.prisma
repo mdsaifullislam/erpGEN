@@ -539,6 +539,7 @@ model Maintenance {
   completionDate DateTime?
   cost           Float?
   notes          String?
+  repeat         String? // null | monthly | quarterly | yearly — completing schedules the next occurrence
   createdById    Int?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

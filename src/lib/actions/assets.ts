@@ -48,12 +48,32 @@ function collectCustomFields(formData: FormData): Record<string, string> {
   return out;
 }
 
+/** Duplicate guards: asset tag is a hard block; a duplicate serial only warns (logged). */
+async function guardAssetDuplicates(tag: string, serial: string | null, excludeId?: number) {
+  const dupeTag = await prisma.asset.findFirst({
+    where: { assetTag: { equals: tag, mode: 'insensitive' }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { id: true, assetTag: true },
+  });
+  if (dupeTag) {
+    throw new Error(`Asset tag "${tag}" is already in use by asset #${dupeTag.id}. Asset tags must be unique — please choose a different tag.`);
+  }
+  if (serial) {
+    const dupeSerial = await prisma.asset.findFirst({
+      where: { serial: { equals: serial, mode: 'insensitive' }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+      select: { id: true, assetTag: true },
+    });
+    if (dupeSerial) return dupeSerial; // warning only — caller logs it
+  }
+  return null;
+}
+
 export async function createAssetAction(formData: FormData) {
   const user = await requirePermission('assets.create');
   const modelId = parseIntOrNull(formData.get('modelId'));
   const statusId = parseIntOrNull(formData.get('statusId'));
   if (!modelId || !statusId) throw new Error('Model and status are required');
   const tag = str(formData.get('assetTag')) ?? (await nextAssetTag());
+  const serialWarning = await guardAssetDuplicates(tag, str(formData.get('serial')));
   const settings = await getSettings();
   const purchaseDate = parseDate(formData.get('purchaseDate'));
   const asset = await prisma.asset.create({
@@ -80,7 +100,10 @@ export async function createAssetAction(formData: FormData) {
   });
   const uploaded = await uploadedImageUrl(formData, asset.id, user.id);
   if (uploaded) await prisma.asset.update({ where: { id: asset.id }, data: { imageUrl: uploaded } });
-  await logAction({ userId: user.id, actionType: 'create', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})` });
+  await logAction({
+    userId: user.id, actionType: 'create', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})`,
+    note: serialWarning ? `⚠️ Warning: serial "${asset.serial}" is also used by ${serialWarning.assetTag}` : null,
+  });
   revalidatePath('/hardware');
   redirect(`/hardware/${asset.id}`);
 }
@@ -90,6 +113,8 @@ export async function updateAssetAction(id: number, formData: FormData) {
   const modelId = parseIntOrNull(formData.get('modelId'));
   const statusId = parseIntOrNull(formData.get('statusId'));
   if (!modelId || !statusId) throw new Error('Model and status are required');
+  const newTag = str(formData.get('assetTag'));
+  if (newTag) await guardAssetDuplicates(newTag, null, id);
   const existing = await prisma.asset.findUnique({ where: { id } });
   const prevCustom = (existing?.customFields as Record<string, string>) ?? {};
   const asset = await prisma.asset.update({
@@ -413,6 +438,138 @@ export async function bulkDeleteAction(formData: FormData) {
   }
   revalidatePath('/hardware');
   redirect('/hardware');
+}
+
+/** One-click checkin (dashboard Action Center / quick scan) — no form fields needed. */
+export async function quickCheckinAssetAction(id: number) {
+  const user = await requirePermission('assets.checkin');
+  const asset = await prisma.asset.findUnique({
+    where: { id },
+    include: { assignedTo: true, assignedLocation: true, assignedAsset: true },
+  });
+  if (!asset) throw new Error('Asset not found');
+  if (!asset.assignedToId && !asset.assignedLocationId && !asset.assignedAssetId) return; // already in
+  const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
+  await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
+  await prisma.asset.update({
+    where: { id },
+    data: {
+      assignedToId: null, assignedLocationId: null, assignedAssetId: null, checkoutToType: null,
+      expectedCheckin: null, lastCheckinAt: new Date(), statusId: (await readyStatusId()) ?? asset.statusId,
+    },
+  });
+  await logAction({
+    userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id,
+    itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note: 'Quick checkin',
+  });
+  await notifyCheckin({ toEmail: asset.assignedTo?.email ?? null, itemLabel: `${asset.name} (${asset.assetTag})`, targetName: fromLabel });
+  revalidatePath('/');
+  revalidatePath('/hardware');
+}
+
+/** Bulk bar → print view for the selected assets' labels. */
+export async function bulkLabelsAction(formData: FormData) {
+  await requirePermission('assets.view');
+  const ids = parseIds(formData);
+  if (ids.length === 0) throw new Error('Select assets');
+  redirect(`/hardware/labels/print?ids=${ids.join(',')}`);
+}
+
+/* ---------------- Quick Scan ---------------- */
+
+function scanBack(tag: string, msg: string): never {
+  redirect(`/hardware/scan?tag=${encodeURIComponent(tag)}&msg=${encodeURIComponent(msg)}`);
+}
+
+export async function scanCheckoutAction(id: number, formData: FormData) {
+  const user = await requirePermission('assets.checkout');
+  const asset = await prisma.asset.findUnique({ where: { id }, include: { model: { include: { category: true } } } });
+  if (!asset) throw new Error('Asset not found');
+  const uid = parseIntOrNull(formData.get('assignedUserId'));
+  if (!uid) scanBack(asset.assetTag, 'Pick a user to check out to.');
+  const target = await prisma.user.findUnique({ where: { id: uid as number } });
+  if (asset.model.category?.requireAcceptance) {
+    await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid as number } });
+  }
+  await prisma.asset.update({
+    where: { id },
+    data: {
+      assignedToId: uid, assignedLocationId: null, assignedAssetId: null, checkoutToType: 'user',
+      statusId: (await deployedStatusId()) ?? asset.statusId, lastCheckoutAt: new Date(),
+      expectedCheckin: parseDate(formData.get('expectedCheckin')),
+    },
+  });
+  await logAction({
+    userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id,
+    itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetId: uid, targetLabel: target?.name, note: 'Quick scan checkout',
+  });
+  await notifyCheckout({
+    toEmail: target?.email ?? null, itemLabel: `${asset.name} (${asset.assetTag})`,
+    targetName: target?.name ?? null, needsAcceptance: !!asset.model.category?.requireAcceptance, note: 'Quick scan checkout',
+  });
+  revalidatePath('/hardware');
+  scanBack(asset.assetTag, `Checked out to ${target?.name ?? 'user'}.`);
+}
+
+export async function scanCheckinAction(id: number) {
+  await quickCheckinAssetAction(id);
+  const asset = await prisma.asset.findUnique({ where: { id } });
+  if (asset) scanBack(asset.assetTag, 'Checked in.');
+}
+
+export async function scanAuditAction(id: number) {
+  const user = await requirePermission('assets.edit');
+  const settings = await getSettings();
+  const months = parseInt(settings.audit_interval_months || '12', 10);
+  const now = new Date();
+  const asset = await prisma.asset.update({
+    where: { id },
+    data: { lastAuditDate: now, nextAuditDate: addMonths(now, months) },
+  });
+  await logAction({ userId: user.id, actionType: 'audit', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, note: 'Quick scan audit' });
+  revalidatePath('/hardware');
+  scanBack(asset.assetTag, 'Audit recorded.');
+}
+
+/* ---------------- Bulk Audit ---------------- */
+
+export interface BulkAuditResult {
+  audited: string[];
+  notFound: string[];
+}
+
+export async function bulkAuditAction(formData: FormData) {
+  const user = await requirePermission('assets.edit');
+  const settings = await getSettings();
+  const months = parseInt(settings.audit_interval_months || '12', 10);
+  const now = new Date();
+  const nextOverride = parseDate(formData.get('nextAuditDate'));
+  const raw = String(formData.get('tags') ?? '');
+  const tags = [...new Set(raw.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean))];
+  if (tags.length === 0) throw new Error('Enter at least one asset tag');
+  const audited: string[] = [];
+  const notFound: string[] = [];
+  for (const tag of tags) {
+    const asset = await prisma.asset.findFirst({ where: { assetTag: { equals: tag, mode: 'insensitive' }, deletedAt: null } });
+    if (!asset) {
+      notFound.push(tag);
+      continue;
+    }
+    await prisma.asset.update({
+      where: { id: asset.id },
+      data: { lastAuditDate: now, nextAuditDate: nextOverride ?? addMonths(now, months) },
+    });
+    await logAction({
+      userId: user.id, actionType: 'audit', itemType: 'Asset', itemId: asset.id,
+      itemLabel: `${asset.name} (${asset.assetTag})`, note: str(formData.get('note')) ?? 'Bulk audit',
+    });
+    audited.push(asset.assetTag);
+  }
+  revalidatePath('/hardware');
+  const params = new URLSearchParams();
+  if (audited.length) params.set('audited', audited.join(','));
+  if (notFound.length) params.set('missing', notFound.join(','));
+  redirect(`/hardware/bulk-audit?${params.toString()}`);
 }
 
 export async function getMe() {

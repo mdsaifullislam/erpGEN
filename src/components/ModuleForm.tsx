@@ -1,5 +1,6 @@
 import type { FieldDef } from '@/lib/entities';
 import { fmtDate } from '@/lib/utils';
+import DuplicateHint from './DuplicateHint';
 
 export default function ModuleForm({
   fields,
@@ -63,6 +64,15 @@ export default function ModuleForm({
                 required={f.required}
                 step={f.type === 'number' ? 'any' : undefined}
               />
+              {f.duplicate && (
+                <DuplicateHint
+                  kind={f.duplicate.kind}
+                  fieldName={f.name}
+                  excludeId={typeof row?.id === 'number' ? row.id : undefined}
+                  level={f.duplicate.level ?? 'error'}
+                  label={f.duplicate.label}
+                />
+              )}
             </div>
           );
         })}

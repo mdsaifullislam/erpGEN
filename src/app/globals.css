@@ -65,6 +65,15 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
 .sidebar-link:hover { background: var(--color-sidebar-hover); color: #fff; }
 .sidebar-link.active { background: var(--color-sidebar-hover); color: #fff; border-left: 3px solid var(--color-snipe-blue); }
 
+/* Mobile: wide tables scroll horizontally instead of breaking the layout.
+   (Tables already wrapped in .overflow-x-auto are unaffected.) */
+@media (max-width: 1023px) {
+  .table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table th, .table td { white-space: nowrap; }
+  .card { overflow-x: auto; }
+  img { max-width: 100%; }
+}
+
 /* Label SVGs scale to their containers (QR is square, barcode keeps aspect). */
 .label-qr svg { width: 100%; height: 100%; display: block; }
 .label-barcode svg { max-width: 100%; height: auto; display: block; }

@@ -59,6 +59,14 @@ export const MAINTENANCE_FIELDS: FieldDef[] = [
   { name: 'supplierId', label: 'Supplier', type: 'select', optionsFrom: 'supplier' },
   { name: 'startDate', label: 'Start Date', type: 'date' },
   { name: 'completionDate', label: 'Completion Date', type: 'date' },
+  {
+    name: 'repeat', label: 'Repeats', type: 'select',
+    options: [
+      { value: 'monthly', label: 'Monthly' },
+      { value: 'quarterly', label: 'Quarterly (every 3 months)' },
+      { value: 'yearly', label: 'Yearly' },
+    ],
+  },
   { name: 'cost', label: 'Cost', type: 'number' },
   { name: 'notes', label: 'Notes', type: 'textarea' },
 ];

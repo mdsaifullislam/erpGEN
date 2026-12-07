@@ -1,4 +1,5 @@
 import { fmtDate } from '@/lib/utils';
+import DuplicateHint from './DuplicateHint';
 
 export interface SimpleOpt { value: string; label: string }
 
@@ -19,8 +20,8 @@ export default function UserForm({
     <form action={action} className="card card-blue">
       <div className="card-body grid grid-cols-1 md:grid-cols-2 gap-4">
         <div><label className="label">Full Name *</label><input name="name" className="input" required defaultValue={user?.name ?? ''} /></div>
-        <div><label className="label">Username *</label><input name="username" className="input" required defaultValue={user?.username ?? ''} /></div>
-        <div><label className="label">Email *</label><input name="email" type="email" className="input" required defaultValue={user?.email ?? ''} /></div>
+        <div><label className="label">Username *</label><input name="username" className="input" required defaultValue={user?.username ?? ''} /><DuplicateHint kind="username" fieldName="username" excludeId={user?.id} label="This username" level="error" /></div>
+        <div><label className="label">Email *</label><input name="email" type="email" className="input" required defaultValue={user?.email ?? ''} /><DuplicateHint kind="email" fieldName="email" excludeId={user?.id} label="This email" level="error" /></div>
         <div><label className="label">{user ? 'Password (blank = keep)' : 'Password *'}</label><input name="password" type="password" className="input" required={!user} /></div>
         <div><label className="label">Role</label>
           <select name="role" className="input" defaultValue={user?.role ?? 'user'}>

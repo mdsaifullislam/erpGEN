@@ -8,11 +8,12 @@ export const dynamic = 'force-dynamic';
 interface CalEvent { date: Date; kind: string; label: React.ReactNode; color: string }
 
 export default async function CalendarPage() {
-  const [checkins, licenses, warranties, audits] = await Promise.all([
+  const [checkins, licenses, warranties, audits, maintenances] = await Promise.all([
     prisma.asset.findMany({ where: { deletedAt: null, expectedCheckin: { not: null } }, select: { id: true, name: true, assetTag: true, expectedCheckin: true } }),
     prisma.license.findMany({ where: { expirationDate: { not: null } }, select: { id: true, name: true, expirationDate: true } }),
     prisma.asset.findMany({ where: { deletedAt: null, purchaseDate: { not: null }, warrantyMonths: { not: null } }, select: { id: true, name: true, assetTag: true, purchaseDate: true, warrantyMonths: true } }),
     prisma.asset.findMany({ where: { deletedAt: null, nextAuditDate: { not: null } }, select: { id: true, name: true, assetTag: true, nextAuditDate: true } }),
+    prisma.maintenance.findMany({ where: { completionDate: null, startDate: { not: null } }, select: { id: true, title: true, startDate: true, repeat: true, asset: { select: { id: true, assetTag: true } } } }),
   ]);
   const events: CalEvent[] = [];
   for (const a of checkins) if (a.expectedCheckin) events.push({ date: a.expectedCheckin, kind: 'Expected Checkin', color: '#3c8dbc', label: <Link className="link" href={`/hardware/${a.id}`}>{a.assetTag} — {a.name}</Link> });
@@ -23,6 +24,7 @@ export default async function CalendarPage() {
     events.push({ date: end, kind: 'Warranty Expiration', color: '#f39c12', label: <Link className="link" href={`/hardware/${a.id}`}>{a.assetTag} — {a.name}</Link> });
   }
   for (const a of audits) if (a.nextAuditDate) events.push({ date: a.nextAuditDate, kind: 'Audit Due', color: '#605ca8', label: <Link className="link" href={`/hardware/${a.id}`}>{a.assetTag} — {a.name}</Link> });
+  for (const m of maintenances) if (m.startDate) events.push({ date: m.startDate, kind: m.repeat ? `Maintenance (${m.repeat})` : 'Maintenance', color: '#00a65a', label: <Link className="link" href={`/maintenances/${m.id}/edit`}>{m.asset.assetTag} — {m.title}</Link> });
   events.sort((x, y) => x.date.getTime() - y.date.getTime());
   const groups = new Map<string, CalEvent[]>();
   for (const e of events) {

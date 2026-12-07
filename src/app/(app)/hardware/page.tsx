@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { fmtMoney, fmtDate, currentValue } from '@/lib/utils';
-import { bulkCheckoutAction, bulkCheckinAction, bulkEditAction, bulkDeleteAction } from '@/lib/actions/assets';
+import { bulkCheckoutAction, bulkCheckinAction, bulkEditAction, bulkDeleteAction, bulkLabelsAction } from '@/lib/actions/assets';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
 
 export const dynamic = 'force-dynamic';
@@ -172,6 +172,8 @@ export default async function HardwareListPage({
               </select></div>
             <button className="btn btn-primary" formAction={bulkEditAction}>Bulk Edit</button>
             <button className="btn btn-danger" formAction={bulkDeleteAction}>Bulk Delete</button>
+            <button className="btn btn-default" formAction={bulkLabelsAction}>🏷️ Print Labels</button>
+            <Link href="/hardware/labels" className="btn btn-default">Label Picker</Link>
           </div>
         </div>
 

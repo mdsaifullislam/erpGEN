@@ -9,6 +9,8 @@ export interface FieldDef {
   optionsFrom?: string;
   options?: { value: string; label: string }[];
   placeholder?: string;
+  /** live duplicate check rendered under the input (see DuplicateHint) */
+  duplicate?: { kind: 'assetTag' | 'serial' | 'licenseKey' | 'username' | 'email'; level?: 'error' | 'warn'; label: string };
 }
 
 export interface EntityDef {

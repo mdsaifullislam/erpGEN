@@ -103,6 +103,7 @@ export default async function AssetDetailPage({ params, searchParams }: { params
           <Link href={`/hardware/${asset.id}/checkout`} className="btn btn-checkout">Checkout</Link>
         ) : null}
         <Link href={`/hardware/${asset.id}/label`} className="btn btn-default">🏷️ Label</Link>
+        {assigned && <Link href={`/hardware/${asset.id}/receipt`} className="btn btn-default">🧾 Receipt</Link>}
         <Link href={`/hardware/${asset.id}/edit`} className="btn btn-primary">Edit</Link>
         <form action={cloneAssetAction.bind(null, asset.id)} className="inline">
           <button className="btn btn-default" type="submit">Clone</button>
@@ -240,7 +241,7 @@ export default async function AssetDetailPage({ params, searchParams }: { params
 
           {tab === 'history' && (
             <table className="table table-striped">
-              <thead><tr><th>Date</th><th>User</th><th>Action</th><th>Target</th><th>Note</th></tr></thead>
+              <thead><tr><th>Date</th><th>User</th><th>Action</th><th>Target</th><th>Note</th><th></th></tr></thead>
               <tbody>
                 {logs.map((l) => (
                   <tr key={l.id}>
@@ -249,9 +250,10 @@ export default async function AssetDetailPage({ params, searchParams }: { params
                     <td className="capitalize">{l.actionType}</td>
                     <td>{l.targetLabel ?? '—'}</td>
                     <td>{l.note ?? '—'}</td>
+                    <td>{l.actionType === 'checkout' ? <Link className="link" href={`/hardware/${asset.id}/receipt`}>🧾 Receipt</Link> : null}</td>
                   </tr>
                 ))}
-                {logs.length === 0 && <tr><td colSpan={5} className="text-center text-gray-500 py-4">No history yet.</td></tr>}
+                {logs.length === 0 && <tr><td colSpan={6} className="text-center text-gray-500 py-4">No history yet.</td></tr>}
               </tbody>
             </table>
           )}

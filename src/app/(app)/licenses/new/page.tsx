@@ -19,7 +19,7 @@ export default async function NewLicensePage() {
   ]);
   const fields: FieldDef[] = [
     { name: 'name', label: 'Name', type: 'text', required: true },
-    { name: 'productKey', label: 'Product Key', type: 'text' },
+    { name: 'productKey', label: 'Product Key', type: 'text', duplicate: { kind: 'licenseKey', label: 'This product key' } },
     { name: 'categoryId', label: 'Category', type: 'select', optionsFrom: 'category' },
     { name: 'manufacturerId', label: 'Manufacturer', type: 'select', optionsFrom: 'manufacturer' },
     { name: 'supplierId', label: 'Supplier', type: 'select', optionsFrom: 'supplier' },

@@ -14,6 +14,7 @@ const REPORTS = [
   { href: '/reports/audit-log', icon: '🧾', title: 'Audit Log', desc: 'Audit actions and upcoming audit dates' },
   { href: '/reports/expiring', icon: '⏰', title: 'Expiring Assets & Licenses', desc: 'Licenses and warranties expiring within 90 days' },
   { href: '/reports/unaccepted', icon: '✍️', title: 'Unaccepted Assets', desc: 'Checkouts still waiting for user acceptance' },
+  { href: '/reports/reorder', icon: '📦', title: 'Reorder List', desc: 'Items at/below minimum quantity with suggested reorder amounts — printable' },
 ];
 
 export default async function ReportsIndex() {

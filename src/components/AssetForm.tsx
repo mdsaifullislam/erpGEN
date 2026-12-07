@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { fmtDate } from '@/lib/utils';
+import DuplicateHint from './DuplicateHint';
 
 export interface Opt { value: string; label: string }
 export interface CField {
@@ -35,10 +36,12 @@ export default function AssetForm({ asset, models, statuses, suppliers, companie
         <div>
           <label className="label">Asset Tag {asset ? '*' : '(blank = auto-generate)'}</label>
           <input name="assetTag" className="input" defaultValue={asset?.assetTag ?? ''} required={!!asset} />
+          <DuplicateHint kind="assetTag" fieldName="assetTag" excludeId={asset?.id} label="This asset tag" level="error" />
         </div>
         <div>
           <label className="label">Serial</label>
           <input name="serial" className="input" defaultValue={asset?.serial ?? ''} />
+          <DuplicateHint kind="serial" fieldName="serial" excludeId={asset?.id} label="This serial" level="warn" />
         </div>
         <div>
           <label className="label">Model *</label>

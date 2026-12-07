@@ -13,8 +13,21 @@ import { getExpiringItems, formatAlertsSummary } from '../alerts';
 
 /* ---------------- Licenses ---------------- */
 
+/** Duplicate guard: the same product key on another license is almost always a mistake. */
+async function guardLicenseKey(productKey: string | null, excludeId?: number) {
+  if (!productKey) return;
+  const dupe = await prisma.license.findFirst({
+    where: { productKey: { equals: productKey, mode: 'insensitive' }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { id: true, name: true },
+  });
+  if (dupe) {
+    throw new Error(`Product key "${productKey}" is already used by license "${dupe.name}" (#${dupe.id}). License keys must be unique — please check for a duplicate entry.`);
+  }
+}
+
 export async function createLicenseAction(formData: FormData) {
   const user = await requirePermission('licenses.create');
+  await guardLicenseKey(str(formData.get('productKey')));
   const seats = parseIntOrNull(formData.get('seats')) ?? 1;
   const license = await prisma.license.create({
     data: {
@@ -46,6 +59,7 @@ export async function updateLicenseAction(id: number, formData: FormData) {
   const user = await requirePermission('licenses.edit');
   const license = await prisma.license.findUnique({ where: { id }, include: { licenseSeats: true } });
   if (!license) throw new Error('Not found');
+  await guardLicenseKey(str(formData.get('productKey')), id);
   const seats = parseIntOrNull(formData.get('seats')) ?? license.seats;
   await prisma.license.update({
     where: { id },
@@ -469,7 +483,10 @@ export async function checkoutKitAction(kitId: number, formData: FormData) {
 
 /* ---------------- Maintenances ---------------- */
 
+const REPEAT_MONTHS: Record<string, number> = { monthly: 1, quarterly: 3, yearly: 12 };
+
 function maintenanceData(formData: FormData) {
+  const repeatRaw = str(formData.get('repeat'));
   return {
     assetId: parseIntOrNull(formData.get('assetId')) ?? 0,
     typeId: parseIntOrNull(formData.get('typeId')),
@@ -479,7 +496,34 @@ function maintenanceData(formData: FormData) {
     completionDate: parseDate(formData.get('completionDate')),
     cost: parseFloatOrNull(formData.get('cost')),
     notes: str(formData.get('notes')),
+    repeat: repeatRaw && REPEAT_MONTHS[repeatRaw] ? repeatRaw : null,
   };
+}
+
+/** When a recurring maintenance is completed, schedule its next occurrence. */
+async function scheduleNextOccurrence(m: {
+  id: number; assetId: number; typeId: number | null; title: string; supplierId: number | null;
+  cost: number | null; notes: string | null; repeat: string | null; completionDate: Date | null;
+}, createdById: number) {
+  if (!m.repeat || !m.completionDate) return null;
+  const months = REPEAT_MONTHS[m.repeat];
+  if (!months) return null;
+  const nextStart = new Date(m.completionDate);
+  nextStart.setMonth(nextStart.getMonth() + months);
+  // Avoid duplicates if the next occurrence was already scheduled.
+  const existing = await prisma.maintenance.findFirst({
+    where: { assetId: m.assetId, title: m.title, repeat: m.repeat, completionDate: null, startDate: nextStart },
+    select: { id: true },
+  });
+  if (existing) return existing;
+  return prisma.maintenance.create({
+    data: {
+      assetId: m.assetId, typeId: m.typeId, title: m.title, supplierId: m.supplierId,
+      startDate: nextStart, completionDate: null, cost: m.cost, repeat: m.repeat,
+      notes: [m.notes, `Recurring (${m.repeat}) — scheduled automatically after maintenance #${m.id} was completed.`].filter(Boolean).join('\n'),
+      createdById,
+    },
+  });
 }
 
 export async function createMaintenanceAction(formData: FormData) {
@@ -489,6 +533,7 @@ export async function createMaintenanceAction(formData: FormData) {
   const m = await prisma.maintenance.create({ data: { ...data, createdById: user.id } });
   const asset = await prisma.asset.findUnique({ where: { id: data.assetId } });
   await logAction({ userId: user.id, actionType: 'create', itemType: 'Maintenance', itemId: m.id, itemLabel: m.title, targetType: 'Asset', targetId: data.assetId, targetLabel: asset ? `${asset.name} (${asset.assetTag})` : null });
+  if (m.completionDate) await scheduleNextOccurrence(m, user.id);
   revalidatePath('/maintenances');
   redirect('/maintenances');
 }
@@ -497,10 +542,25 @@ export async function updateMaintenanceAction(id: number, formData: FormData) {
   const user = await requirePermission('maintenances.manage');
   const data = maintenanceData(formData);
   if (!data.assetId) throw new Error('Select an asset');
+  const before = await prisma.maintenance.findUnique({ where: { id } });
   const m = await prisma.maintenance.update({ where: { id }, data });
   await logAction({ userId: user.id, actionType: 'update', itemType: 'Maintenance', itemId: id, itemLabel: m.title });
+  // Transition into "completed" on a recurring maintenance → schedule the next one.
+  if (m.completionDate && !before?.completionDate) await scheduleNextOccurrence(m, user.id);
   revalidatePath('/maintenances');
   redirect('/maintenances');
+}
+
+export async function completeMaintenanceAction(id: number) {
+  const user = await requirePermission('maintenances.manage');
+  const before = await prisma.maintenance.findUnique({ where: { id } });
+  if (!before || before.completionDate) return;
+  const m = await prisma.maintenance.update({ where: { id }, data: { completionDate: new Date() } });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Maintenance', itemId: id, itemLabel: m.title, note: 'Marked complete' });
+  await scheduleNextOccurrence(m, user.id);
+  revalidatePath('/maintenances');
+  revalidatePath('/');
+  revalidatePath('/calendar');
 }
 
 export async function deleteMaintenanceAction(id: number) {
@@ -516,6 +576,18 @@ export async function deleteMaintenanceAction(id: number) {
 
 export async function saveUserAction(id: number | null, formData: FormData) {
   const user = await requirePermission(id ? 'users.edit' : 'users.create');
+  // Friendly duplicate guards (username/email are unique in the DB; fail with a clear message, not a raw Prisma error).
+  const newUsername = str(formData.get('username'));
+  const newEmail = str(formData.get('email'));
+  const notSelf = id ? { id: { not: id } } : {};
+  if (newUsername) {
+    const dupe = await prisma.user.findFirst({ where: { username: { equals: newUsername, mode: 'insensitive' }, ...notSelf }, select: { name: true } });
+    if (dupe) throw new Error(`Username "${newUsername}" is already taken by ${dupe.name}. Please choose a different username.`);
+  }
+  if (newEmail) {
+    const dupe = await prisma.user.findFirst({ where: { email: { equals: newEmail, mode: 'insensitive' }, ...notSelf }, select: { name: true } });
+    if (dupe) throw new Error(`Email "${newEmail}" is already used by ${dupe.name}. Please use a different email address.`);
+  }
   const password = str(formData.get('password'));
   const data: Record<string, unknown> = {
     name: str(formData.get('name')) ?? 'Unnamed',

@@ -227,7 +227,7 @@ async function main() {
   for (let i = 0; i < 6; i++) assetSpecs.push({ model: i % 3, status: 0, cost: 1320 + i * 25, bought: '2025-01-20', warranty: 36, auditInDays: 10 + i * 5, cf: { CPU: 'Intel Core i5-1345U', 'RAM (GB)': '16', 'Operating System': 'Windows 11 Pro' } });
   for (let i = 0; i < 5; i++) assetSpecs.push({ model: 3 + (i % 2), status: i < 3 ? 1 : 0, user: i < 3 ? 2 + i : undefined, cost: 890 + i * 30, bought: '2023-08-10', warranty: 36 });
   for (let i = 0; i < 6; i++) assetSpecs.push({ model: 5 + (i % 2), status: i % 3 === 0 ? 1 : 0, user: i % 3 === 0 ? 4 + i : undefined, cost: 210 + i * 15, bought: '2024-11-05', warranty: 24 });
-  for (let i = 0; i < 5; i++) assetSpecs.push({ model: 7 + (i % 2), status: 1, user: 3 + i * 2, cost: 999 + i * 60, bought: '2024-06-22', warranty: 24, expectedInDays: 45 });
+  for (let i = 0; i < 5; i++) assetSpecs.push({ model: 7 + (i % 2), status: 1, user: 3 + i * 2, cost: 999 + i * 60, bought: '2024-06-22', warranty: 24, expectedInDays: i === 0 ? -4 : 45 });
   for (let i = 0; i < 3; i++) assetSpecs.push({ model: 9, status: i === 0 ? 1 : 0, user: i === 0 ? 7 : undefined, cost: 649, bought: '2023-05-18', warranty: 12 });
   assetSpecs.push({ model: 10, status: 0, cost: 3200, bought: '2024-02-01', warranty: 36, auditInDays: 25 });
   assetSpecs.push({ model: 10, status: 2, cost: 3200, bought: '2024-02-01', warranty: 36 });
@@ -407,6 +407,9 @@ async function main() {
       { assetId: assets[14].id, title: 'SSD upgrade to 1TB', typeId: maintenanceTypes[1].id, startDate: d('2025-09-12'), completionDate: d('2025-09-12'), cost: 119, notes: 'Installed Samsung 970 EVO', createdById: admin.id },
       { assetId: assets[33].id, title: 'Switch firmware update', typeId: maintenanceTypes[4].id, startDate: d('2025-11-28'), completionDate: null, cost: null, notes: 'Scheduled during maintenance window', createdById: admin.id },
       { assetId: assets[5].id, title: 'Annual inspection', typeId: maintenanceTypes[3].id, startDate: d('2025-08-20'), completionDate: d('2025-08-21'), cost: 25, createdById: admin.id },
+      // Recurring demo: a completed quarterly maintenance + its auto-scheduled next occurrence
+      { assetId: assets[16].id, title: 'Quarterly preventive maintenance', typeId: maintenanceTypes[2].id, startDate: daysFromNow(-40), completionDate: daysFromNow(-10), cost: 40, repeat: 'quarterly', notes: 'Demo recurring maintenance (quarterly)', createdById: admin.id },
+      { assetId: assets[16].id, title: 'Quarterly preventive maintenance', typeId: maintenanceTypes[2].id, startDate: daysFromNow(80), completionDate: null, cost: 40, repeat: 'quarterly', notes: 'Recurring (quarterly) — scheduled automatically after the previous occurrence was completed.', createdById: admin.id },
     ],
   });
 
