@@ -1,0 +1,674 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { randomBytes, createHash } from 'crypto';
+import { prisma } from '../prisma';
+import { requirePermission, getCurrentUser, hashPassword } from '../auth';
+import { logAction } from '../log';
+import { setSetting } from '../settings';
+import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
+
+/* ---------------- Licenses ---------------- */
+
+export async function createLicenseAction(formData: FormData) {
+  const user = await requirePermission('licenses.create');
+  const seats = parseIntOrNull(formData.get('seats')) ?? 1;
+  const license = await prisma.license.create({
+    data: {
+      name: str(formData.get('name')) ?? 'Unnamed License',
+      productKey: str(formData.get('productKey')),
+      categoryId: parseIntOrNull(formData.get('categoryId')),
+      manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
+      supplierId: parseIntOrNull(formData.get('supplierId')),
+      companyId: parseIntOrNull(formData.get('companyId')),
+      depreciationId: parseIntOrNull(formData.get('depreciationId')),
+      seats,
+      purchaseDate: parseDate(formData.get('purchaseDate')),
+      purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+      expirationDate: parseDate(formData.get('expirationDate')),
+      terminationDate: parseDate(formData.get('terminationDate')),
+      licensedToName: str(formData.get('licensedToName')),
+      licensedToEmail: str(formData.get('licensedToEmail')),
+      reassignable: formData.get('reassignable') === 'on',
+      notes: str(formData.get('notes')),
+    },
+  });
+  await prisma.licenseSeat.createMany({ data: Array.from({ length: seats }, () => ({ licenseId: license.id })) });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'License', itemId: license.id, itemLabel: license.name });
+  revalidatePath('/licenses');
+  redirect(`/licenses/${license.id}`);
+}
+
+export async function updateLicenseAction(id: number, formData: FormData) {
+  const user = await requirePermission('licenses.edit');
+  const license = await prisma.license.findUnique({ where: { id }, include: { licenseSeats: true } });
+  if (!license) throw new Error('Not found');
+  const seats = parseIntOrNull(formData.get('seats')) ?? license.seats;
+  await prisma.license.update({
+    where: { id },
+    data: {
+      name: str(formData.get('name')) ?? license.name,
+      productKey: str(formData.get('productKey')),
+      categoryId: parseIntOrNull(formData.get('categoryId')),
+      manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
+      supplierId: parseIntOrNull(formData.get('supplierId')),
+      companyId: parseIntOrNull(formData.get('companyId')),
+      depreciationId: parseIntOrNull(formData.get('depreciationId')),
+      seats,
+      purchaseDate: parseDate(formData.get('purchaseDate')),
+      purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+      expirationDate: parseDate(formData.get('expirationDate')),
+      terminationDate: parseDate(formData.get('terminationDate')),
+      licensedToName: str(formData.get('licensedToName')),
+      licensedToEmail: str(formData.get('licensedToEmail')),
+      reassignable: formData.get('reassignable') === 'on',
+      notes: str(formData.get('notes')),
+    },
+  });
+  const diff = seats - license.licenseSeats.length;
+  if (diff > 0) {
+    await prisma.licenseSeat.createMany({ data: Array.from({ length: diff }, () => ({ licenseId: id })) });
+  } else if (diff < 0) {
+    const free = license.licenseSeats.filter((s) => !s.assetId && !s.assignedToId).slice(0, -diff);
+    await prisma.licenseSeat.deleteMany({ where: { id: { in: free.map((s) => s.id) } } });
+  }
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'License', itemId: id, itemLabel: license.name });
+  revalidatePath('/licenses');
+  redirect(`/licenses/${id}`);
+}
+
+export async function deleteLicenseAction(id: number) {
+  const user = await requirePermission('licenses.delete');
+  const license = await prisma.license.findUnique({ where: { id } });
+  await prisma.license.delete({ where: { id } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'License', itemId: id, itemLabel: license?.name });
+  revalidatePath('/licenses');
+  redirect('/licenses');
+}
+
+export async function checkoutSeatAction(seatId: number, formData: FormData) {
+  const user = await requirePermission('licenses.checkout');
+  const seat = await prisma.licenseSeat.findUnique({ where: { id: seatId }, include: { license: true } });
+  if (!seat) throw new Error('Seat not found');
+  const toType = String(formData.get('toType') ?? 'user');
+  let targetLabel: string | null = null;
+  let targetType: string | null = null;
+  let targetId: number | null = null;
+  if (toType === 'asset') {
+    const assetId = parseIntOrNull(formData.get('assetId'));
+    if (!assetId) throw new Error('Select an asset');
+    const asset = await prisma.asset.findUnique({ where: { id: assetId } });
+    await prisma.licenseSeat.update({ where: { id: seatId }, data: { assetId, assignedToId: null } });
+    targetLabel = asset ? `${asset.name} (${asset.assetTag})` : null; targetType = 'Asset'; targetId = assetId;
+  } else {
+    const uid = parseIntOrNull(formData.get('userId'));
+    if (!uid) throw new Error('Select a user');
+    const target = await prisma.user.findUnique({ where: { id: uid } });
+    await prisma.licenseSeat.update({ where: { id: seatId }, data: { assignedToId: uid, assetId: null } });
+    targetLabel = target?.name ?? null; targetType = 'User'; targetId = uid;
+  }
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'License', itemId: seat.licenseId, itemLabel: seat.license.name, targetType, targetId, targetLabel });
+  revalidatePath(`/licenses/${seat.licenseId}`);
+  redirect(`/licenses/${seat.licenseId}`);
+}
+
+export async function checkinSeatAction(seatId: number) {
+  const user = await requirePermission('licenses.checkout');
+  const seat = await prisma.licenseSeat.findUnique({ where: { id: seatId }, include: { license: true, assignedTo: true, asset: true } });
+  if (!seat) throw new Error('Seat not found');
+  await prisma.licenseSeat.update({ where: { id: seatId }, data: { assignedToId: null, assetId: null } });
+  await logAction({
+    userId: user.id, actionType: 'checkin', itemType: 'License', itemId: seat.licenseId, itemLabel: seat.license.name,
+    targetLabel: seat.assignedTo?.name ?? seat.asset?.name ?? null,
+  });
+  revalidatePath(`/licenses/${seat.licenseId}`);
+  redirect(`/licenses/${seat.licenseId}`);
+}
+
+/* ---------------- Accessories ---------------- */
+
+function accessoryData(formData: FormData) {
+  return {
+    name: str(formData.get('name')) ?? 'Unnamed Accessory',
+    categoryId: parseIntOrNull(formData.get('categoryId')),
+    manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
+    supplierId: parseIntOrNull(formData.get('supplierId')),
+    locationId: parseIntOrNull(formData.get('locationId')),
+    companyId: parseIntOrNull(formData.get('companyId')),
+    modelNumber: str(formData.get('modelNumber')),
+    qty: parseIntOrNull(formData.get('qty')) ?? 1,
+    minQty: parseIntOrNull(formData.get('minQty')),
+    purchaseDate: parseDate(formData.get('purchaseDate')),
+    purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+    orderNumber: str(formData.get('orderNumber')),
+    imageUrl: str(formData.get('imageUrl')),
+    requestable: formData.get('requestable') === 'on',
+    notes: str(formData.get('notes')),
+  };
+}
+
+export async function createAccessoryAction(formData: FormData) {
+  const user = await requirePermission('accessories.create');
+  const a = await prisma.accessory.create({ data: accessoryData(formData) });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Accessory', itemId: a.id, itemLabel: a.name });
+  revalidatePath('/accessories');
+  redirect(`/accessories/${a.id}`);
+}
+
+export async function updateAccessoryAction(id: number, formData: FormData) {
+  const user = await requirePermission('accessories.edit');
+  const a = await prisma.accessory.update({ where: { id }, data: accessoryData(formData) });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Accessory', itemId: id, itemLabel: a.name });
+  revalidatePath('/accessories');
+  redirect(`/accessories/${id}`);
+}
+
+export async function deleteAccessoryAction(id: number) {
+  const user = await requirePermission('accessories.delete');
+  const a = await prisma.accessory.findUnique({ where: { id } });
+  await prisma.accessory.delete({ where: { id } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'Accessory', itemId: id, itemLabel: a?.name });
+  revalidatePath('/accessories');
+  redirect('/accessories');
+}
+
+export async function checkoutAccessoryAction(id: number, formData: FormData) {
+  const user = await requirePermission('accessories.checkout');
+  const uid = parseIntOrNull(formData.get('userId'));
+  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  if (!uid) throw new Error('Select a user');
+  const accessory = await prisma.accessory.findUnique({ where: { id }, include: { checkouts: { where: { checkedInAt: null } } } });
+  if (!accessory) throw new Error('Not found');
+  const used = accessory.checkouts.reduce((s, c) => s + c.qty, 0);
+  if (qty > accessory.qty - used) throw new Error('Not enough remaining');
+  const target = await prisma.user.findUnique({ where: { id: uid } });
+  await prisma.accessoryCheckout.create({ data: { accessoryId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } });
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Qty ${qty}` });
+  revalidatePath(`/accessories/${id}`);
+  redirect(`/accessories/${id}`);
+}
+
+export async function checkinAccessoryAction(checkoutId: number, accessoryId: number) {
+  const user = await requirePermission('accessories.checkout');
+  const co = await prisma.accessoryCheckout.findUnique({ where: { id: checkoutId }, include: { accessory: true, assignedTo: true } });
+  if (!co) throw new Error('Not found');
+  await prisma.accessoryCheckout.update({ where: { id: checkoutId }, data: { checkedInAt: new Date() } });
+  await logAction({ userId: user.id, actionType: 'checkin', itemType: 'Accessory', itemId: accessoryId, itemLabel: co.accessory.name, targetType: 'User', targetId: co.assignedToId, targetLabel: co.assignedTo.name });
+  revalidatePath(`/accessories/${accessoryId}`);
+  redirect(`/accessories/${accessoryId}`);
+}
+
+/* ---------------- Components ---------------- */
+
+function componentData(formData: FormData) {
+  return {
+    name: str(formData.get('name')) ?? 'Unnamed Component',
+    serial: str(formData.get('serial')),
+    categoryId: parseIntOrNull(formData.get('categoryId')),
+    locationId: parseIntOrNull(formData.get('locationId')),
+    companyId: parseIntOrNull(formData.get('companyId')),
+    qty: parseIntOrNull(formData.get('qty')) ?? 1,
+    minQty: parseIntOrNull(formData.get('minQty')),
+    purchaseDate: parseDate(formData.get('purchaseDate')),
+    purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+    orderNumber: str(formData.get('orderNumber')),
+    imageUrl: str(formData.get('imageUrl')),
+    notes: str(formData.get('notes')),
+  };
+}
+
+export async function createComponentAction(formData: FormData) {
+  const user = await requirePermission('components.create');
+  const c = await prisma.component.create({ data: componentData(formData) });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Component', itemId: c.id, itemLabel: c.name });
+  revalidatePath('/components');
+  redirect(`/components/${c.id}`);
+}
+
+export async function updateComponentAction(id: number, formData: FormData) {
+  const user = await requirePermission('components.edit');
+  const c = await prisma.component.update({ where: { id }, data: componentData(formData) });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Component', itemId: id, itemLabel: c.name });
+  revalidatePath('/components');
+  redirect(`/components/${id}`);
+}
+
+export async function deleteComponentAction(id: number) {
+  const user = await requirePermission('components.delete');
+  const c = await prisma.component.findUnique({ where: { id } });
+  await prisma.component.delete({ where: { id } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'Component', itemId: id, itemLabel: c?.name });
+  revalidatePath('/components');
+  redirect('/components');
+}
+
+export async function assignComponentAction(id: number, formData: FormData) {
+  const user = await requirePermission('components.edit');
+  const assetId = parseIntOrNull(formData.get('assetId'));
+  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  if (!assetId) throw new Error('Select an asset');
+  const component = await prisma.component.findUnique({ where: { id }, include: { assets: true } });
+  if (!component) throw new Error('Not found');
+  const used = component.assets.reduce((s, a) => s + a.qty, 0);
+  const existing = component.assets.find((a) => a.assetId === assetId);
+  if (used - (existing?.qty ?? 0) + qty > component.qty) throw new Error('Not enough remaining');
+  await prisma.componentAsset.upsert({
+    where: { componentId_assetId: { componentId: id, assetId } },
+    create: { componentId: id, assetId, qty },
+    update: { qty },
+  });
+  const asset = await prisma.asset.findUnique({ where: { id: assetId } });
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Component', itemId: id, itemLabel: component.name, targetType: 'Asset', targetId: assetId, targetLabel: asset ? `${asset.name} (${asset.assetTag})` : null, note: `Qty ${qty}` });
+  revalidatePath(`/components/${id}`);
+  redirect(`/components/${id}`);
+}
+
+export async function unassignComponentAction(id: number, assetId: number) {
+  const user = await requirePermission('components.edit');
+  const component = await prisma.component.findUnique({ where: { id } });
+  await prisma.componentAsset.delete({ where: { componentId_assetId: { componentId: id, assetId } } });
+  await logAction({ userId: user.id, actionType: 'checkin', itemType: 'Component', itemId: id, itemLabel: component?.name, targetType: 'Asset', targetId: assetId });
+  revalidatePath(`/components/${id}`);
+  redirect(`/components/${id}`);
+}
+
+/* ---------------- Consumables ---------------- */
+
+function consumableData(formData: FormData) {
+  return {
+    name: str(formData.get('name')) ?? 'Unnamed Consumable',
+    categoryId: parseIntOrNull(formData.get('categoryId')),
+    manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
+    supplierId: parseIntOrNull(formData.get('supplierId')),
+    locationId: parseIntOrNull(formData.get('locationId')),
+    companyId: parseIntOrNull(formData.get('companyId')),
+    modelNumber: str(formData.get('modelNumber')),
+    itemNo: str(formData.get('itemNo')),
+    qty: parseIntOrNull(formData.get('qty')) ?? 0,
+    minQty: parseIntOrNull(formData.get('minQty')),
+    purchaseDate: parseDate(formData.get('purchaseDate')),
+    purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+    orderNumber: str(formData.get('orderNumber')),
+    imageUrl: str(formData.get('imageUrl')),
+    requestable: formData.get('requestable') === 'on',
+    notes: str(formData.get('notes')),
+  };
+}
+
+export async function createConsumableAction(formData: FormData) {
+  const user = await requirePermission('consumables.create');
+  const c = await prisma.consumable.create({ data: consumableData(formData) });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Consumable', itemId: c.id, itemLabel: c.name });
+  revalidatePath('/consumables');
+  redirect(`/consumables/${c.id}`);
+}
+
+export async function updateConsumableAction(id: number, formData: FormData) {
+  const user = await requirePermission('consumables.edit');
+  const c = await prisma.consumable.update({ where: { id }, data: consumableData(formData) });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Consumable', itemId: id, itemLabel: c.name });
+  revalidatePath('/consumables');
+  redirect(`/consumables/${id}`);
+}
+
+export async function deleteConsumableAction(id: number) {
+  const user = await requirePermission('consumables.delete');
+  const c = await prisma.consumable.findUnique({ where: { id } });
+  await prisma.consumable.delete({ where: { id } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'Consumable', itemId: id, itemLabel: c?.name });
+  revalidatePath('/consumables');
+  redirect('/consumables');
+}
+
+export async function checkoutConsumableAction(id: number, formData: FormData) {
+  const user = await requirePermission('consumables.checkout');
+  const uid = parseIntOrNull(formData.get('userId'));
+  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  if (!uid) throw new Error('Select a user');
+  const consumable = await prisma.consumable.findUnique({ where: { id } });
+  if (!consumable) throw new Error('Not found');
+  if (qty > consumable.qty) throw new Error('Not enough remaining');
+  const target = await prisma.user.findUnique({ where: { id: uid } });
+  await prisma.$transaction([
+    prisma.consumable.update({ where: { id }, data: { qty: consumable.qty - qty } }),
+    prisma.consumableAssignment.create({ data: { consumableId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } }),
+  ]);
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Consumable', itemId: id, itemLabel: consumable.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Qty ${qty}` });
+  revalidatePath(`/consumables/${id}`);
+  redirect(`/consumables/${id}`);
+}
+
+/* ---------------- Kits ---------------- */
+
+export async function createKitAction(formData: FormData) {
+  const user = await requirePermission('kits.manage');
+  const kit = await prisma.kit.create({
+    data: { name: str(formData.get('name')) ?? 'Unnamed Kit', categoryId: parseIntOrNull(formData.get('categoryId')), notes: str(formData.get('notes')) },
+  });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Kit', itemId: kit.id, itemLabel: kit.name });
+  revalidatePath('/kits');
+  redirect(`/kits/${kit.id}`);
+}
+
+export async function updateKitAction(id: number, formData: FormData) {
+  const user = await requirePermission('kits.manage');
+  const kit = await prisma.kit.update({
+    where: { id },
+    data: { name: str(formData.get('name')) ?? 'Unnamed Kit', categoryId: parseIntOrNull(formData.get('categoryId')), notes: str(formData.get('notes')) },
+  });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Kit', itemId: id, itemLabel: kit.name });
+  revalidatePath('/kits');
+  redirect(`/kits/${id}`);
+}
+
+export async function deleteKitAction(id: number) {
+  const user = await requirePermission('kits.manage');
+  const kit = await prisma.kit.findUnique({ where: { id } });
+  await prisma.kit.delete({ where: { id } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'Kit', itemId: id, itemLabel: kit?.name });
+  revalidatePath('/kits');
+  redirect('/kits');
+}
+
+export async function setKitItemAction(kitId: number, kind: string, formData: FormData) {
+  const user = await requirePermission('kits.manage');
+  const itemId = parseIntOrNull(formData.get('itemId'));
+  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  if (!itemId) throw new Error('Select an item');
+  if (kind === 'model') {
+    await prisma.kitModel.upsert({ where: { kitId_modelId: { kitId, modelId: itemId } }, create: { kitId, modelId: itemId, qty }, update: { qty } });
+  } else if (kind === 'license') {
+    await prisma.kitLicense.upsert({ where: { kitId_licenseId: { kitId, licenseId: itemId } }, create: { kitId, licenseId: itemId, qty }, update: { qty } });
+  } else if (kind === 'accessory') {
+    await prisma.kitAccessory.upsert({ where: { kitId_accessoryId: { kitId, accessoryId: itemId } }, create: { kitId, accessoryId: itemId, qty }, update: { qty } });
+  } else if (kind === 'consumable') {
+    await prisma.kitConsumable.upsert({ where: { kitId_consumableId: { kitId, consumableId: itemId } }, create: { kitId, consumableId: itemId, qty }, update: { qty } });
+  } else if (kind === 'component') {
+    await prisma.kitComponent.upsert({ where: { kitId_componentId: { kitId, componentId: itemId } }, create: { kitId, componentId: itemId, qty }, update: { qty } });
+  }
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Kit', itemId: kitId, note: `Set ${kind} #${itemId} × ${qty}` });
+  revalidatePath(`/kits/${kitId}`);
+  redirect(`/kits/${kitId}`);
+}
+
+export async function removeKitItemAction(kitId: number, kind: string, itemId: number) {
+  await requirePermission('kits.manage');
+  if (kind === 'model') await prisma.kitModel.delete({ where: { kitId_modelId: { kitId, modelId: itemId } } });
+  if (kind === 'license') await prisma.kitLicense.delete({ where: { kitId_licenseId: { kitId, licenseId: itemId } } });
+  if (kind === 'accessory') await prisma.kitAccessory.delete({ where: { kitId_accessoryId: { kitId, accessoryId: itemId } } });
+  if (kind === 'consumable') await prisma.kitConsumable.delete({ where: { kitId_consumableId: { kitId, consumableId: itemId } } });
+  if (kind === 'component') await prisma.kitComponent.delete({ where: { kitId_componentId: { kitId, componentId: itemId } } });
+  revalidatePath(`/kits/${kitId}`);
+  redirect(`/kits/${kitId}`);
+}
+
+export async function checkoutKitAction(kitId: number, formData: FormData) {
+  const user = await requirePermission('assets.checkout');
+  const uid = parseIntOrNull(formData.get('userId'));
+  if (!uid) throw new Error('Select a user');
+  const kit = await prisma.kit.findUnique({
+    where: { id: kitId },
+    include: { models: true, licenses: true, accessories: true, consumables: true, components: true },
+  });
+  if (!kit) throw new Error('Kit not found');
+  const target = await prisma.user.findUnique({ where: { id: uid } });
+  const deployed = await prisma.statusLabel.findFirst({ where: { type: 'deployable', name: { contains: 'Deployed', mode: 'insensitive' } } })
+    ?? await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
+  const summary: string[] = [];
+
+  for (const km of kit.models) {
+    for (let i = 0; i < km.qty; i++) {
+      const asset = await prisma.asset.findFirst({
+        where: { modelId: km.modelId, deletedAt: null, assignedToId: null, assignedLocationId: null, assignedAssetId: null, status: { type: 'deployable' } },
+        orderBy: { id: 'asc' },
+      });
+      if (!asset) { summary.push(`No deployable asset for model #${km.modelId}`); break; }
+      await prisma.asset.update({ where: { id: asset.id }, data: { assignedToId: uid, checkoutToType: 'user', statusId: deployed?.id ?? asset.statusId, lastCheckoutAt: new Date() } });
+      await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Kit: ${kit.name}` });
+      summary.push(`Asset ${asset.assetTag}`);
+    }
+  }
+  for (const kl of kit.licenses) {
+    for (let i = 0; i < kl.qty; i++) {
+      const seat = await prisma.licenseSeat.findFirst({ where: { licenseId: kl.licenseId, assetId: null, assignedToId: null }, orderBy: { id: 'asc' } });
+      if (!seat) { summary.push(`No free seat for license #${kl.licenseId}`); break; }
+      await prisma.licenseSeat.update({ where: { id: seat.id }, data: { assignedToId: uid } });
+      summary.push(`License seat #${seat.id}`);
+    }
+  }
+  for (const ka of kit.accessories) {
+    const accessory = await prisma.accessory.findUnique({ where: { id: ka.accessoryId }, include: { checkouts: { where: { checkedInAt: null } } } });
+    if (!accessory) continue;
+    const remaining = accessory.qty - accessory.checkouts.reduce((s, c) => s + c.qty, 0);
+    const qty = Math.min(ka.qty, remaining);
+    if (qty > 0) {
+      await prisma.accessoryCheckout.create({ data: { accessoryId: ka.accessoryId, assignedToId: uid, qty, createdById: user.id, note: `Kit: ${kit.name}` } });
+      summary.push(`Accessory ${accessory.name} × ${qty}`);
+    }
+  }
+  for (const kc of kit.consumables) {
+    const consumable = await prisma.consumable.findUnique({ where: { id: kc.consumableId } });
+    if (!consumable) continue;
+    const qty = Math.min(kc.qty, consumable.qty);
+    if (qty > 0) {
+      await prisma.consumable.update({ where: { id: kc.consumableId }, data: { qty: consumable.qty - qty } });
+      await prisma.consumableAssignment.create({ data: { consumableId: kc.consumableId, assignedToId: uid, qty, createdById: user.id, note: `Kit: ${kit.name}` } });
+      summary.push(`Consumable ${consumable.name} × ${qty}`);
+    }
+  }
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Kit', itemId: kitId, itemLabel: kit.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: summary.join('; ') });
+  revalidatePath('/kits');
+  redirect(`/kits/${kitId}?checkedout=1`);
+}
+
+/* ---------------- Maintenances ---------------- */
+
+function maintenanceData(formData: FormData) {
+  return {
+    assetId: parseIntOrNull(formData.get('assetId')) ?? 0,
+    typeId: parseIntOrNull(formData.get('typeId')),
+    title: str(formData.get('title')) ?? 'Maintenance',
+    supplierId: parseIntOrNull(formData.get('supplierId')),
+    startDate: parseDate(formData.get('startDate')),
+    completionDate: parseDate(formData.get('completionDate')),
+    cost: parseFloatOrNull(formData.get('cost')),
+    notes: str(formData.get('notes')),
+  };
+}
+
+export async function createMaintenanceAction(formData: FormData) {
+  const user = await requirePermission('maintenances.manage');
+  const data = maintenanceData(formData);
+  if (!data.assetId) throw new Error('Select an asset');
+  const m = await prisma.maintenance.create({ data: { ...data, createdById: user.id } });
+  const asset = await prisma.asset.findUnique({ where: { id: data.assetId } });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Maintenance', itemId: m.id, itemLabel: m.title, targetType: 'Asset', targetId: data.assetId, targetLabel: asset ? `${asset.name} (${asset.assetTag})` : null });
+  revalidatePath('/maintenances');
+  redirect('/maintenances');
+}
+
+export async function updateMaintenanceAction(id: number, formData: FormData) {
+  const user = await requirePermission('maintenances.manage');
+  const data = maintenanceData(formData);
+  if (!data.assetId) throw new Error('Select an asset');
+  const m = await prisma.maintenance.update({ where: { id }, data });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Maintenance', itemId: id, itemLabel: m.title });
+  revalidatePath('/maintenances');
+  redirect('/maintenances');
+}
+
+export async function deleteMaintenanceAction(id: number) {
+  const user = await requirePermission('maintenances.manage');
+  const m = await prisma.maintenance.findUnique({ where: { id } });
+  await prisma.maintenance.delete({ where: { id } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'Maintenance', itemId: id, itemLabel: m?.title });
+  revalidatePath('/maintenances');
+  redirect('/maintenances');
+}
+
+/* ---------------- People ---------------- */
+
+export async function saveUserAction(id: number | null, formData: FormData) {
+  const user = await requirePermission(id ? 'users.edit' : 'users.create');
+  const password = str(formData.get('password'));
+  const data: Record<string, unknown> = {
+    name: str(formData.get('name')) ?? 'Unnamed',
+    username: str(formData.get('username')) ?? '',
+    email: str(formData.get('email')) ?? '',
+    role: str(formData.get('role')) ?? 'user',
+    jobTitle: str(formData.get('jobTitle')),
+    phone: str(formData.get('phone')),
+    employeeNum: str(formData.get('employeeNum')),
+    avatarUrl: str(formData.get('avatarUrl')),
+    notes: str(formData.get('notes')),
+    activated: formData.get('activated') === 'on',
+    departmentId: parseIntOrNull(formData.get('departmentId')),
+    locationId: parseIntOrNull(formData.get('locationId')),
+    companyId: parseIntOrNull(formData.get('companyId')),
+    managerId: parseIntOrNull(formData.get('managerId')),
+  };
+  if (password) data.passwordHash = await hashPassword(password);
+  let savedId: number;
+  if (id) {
+    await prisma.user.update({ where: { id }, data });
+    savedId = id;
+  } else {
+    if (!password) throw new Error('Password is required for new users');
+    const created = await prisma.user.create({ data: data as never });
+    savedId = created.id;
+  }
+  const groupIds = formData.getAll('groupIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
+  await prisma.groupUser.deleteMany({ where: { userId: savedId } });
+  if (groupIds.length) {
+    await prisma.groupUser.createMany({ data: groupIds.map((groupId) => ({ userId: savedId, groupId })) });
+  }
+  await logAction({ userId: user.id, actionType: id ? 'update' : 'create', itemType: 'User', itemId: savedId, itemLabel: String(data.name) });
+  revalidatePath('/people');
+  redirect(`/people/${savedId}`);
+}
+
+export async function deleteUserAction(id: number) {
+  const user = await requirePermission('users.delete');
+  const target = await prisma.user.findUnique({ where: { id } });
+  await prisma.user.update({ where: { id }, data: { deletedAt: new Date() } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'User', itemId: id, itemLabel: target?.name });
+  revalidatePath('/people');
+  redirect('/people');
+}
+
+export async function restoreUserAction(id: number) {
+  const user = await requirePermission('users.delete');
+  await prisma.user.update({ where: { id }, data: { deletedAt: null } });
+  await logAction({ userId: user.id, actionType: 'restore', itemType: 'User', itemId: id });
+  revalidatePath('/people');
+  redirect('/people?filter=deleted');
+}
+
+/* ---------------- Acceptances & Requests ---------------- */
+
+export async function acceptItemAction(acceptanceId: number, formData: FormData) {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  const acc = await prisma.checkoutAcceptance.findUnique({ where: { id: acceptanceId }, include: { asset: true } });
+  if (!acc || acc.assignedToId !== me.id) throw new Error('Not your acceptance');
+  const signature = str(formData.get('signatureName'));
+  await prisma.checkoutAcceptance.update({ where: { id: acceptanceId }, data: { acceptedAt: new Date(), signatureName: signature } });
+  await logAction({ userId: me.id, actionType: 'accept', itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, note: signature ? `Signed: ${signature}` : null });
+  revalidatePath('/account/accept');
+  redirect('/account/accept');
+}
+
+export async function declineItemAction(acceptanceId: number) {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  const acc = await prisma.checkoutAcceptance.findUnique({ where: { id: acceptanceId }, include: { asset: true } });
+  if (!acc || acc.assignedToId !== me.id) throw new Error('Not your acceptance');
+  await prisma.checkoutAcceptance.update({ where: { id: acceptanceId }, data: { declinedAt: new Date() } });
+  const ready = await prisma.statusLabel.findFirst({ where: { name: { contains: 'Ready', mode: 'insensitive' } } })
+    ?? await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
+  await prisma.asset.update({
+    where: { id: acc.assetId },
+    data: { assignedToId: null, checkoutToType: null, expectedCheckin: null, lastCheckinAt: new Date(), statusId: ready?.id ?? acc.asset.statusId },
+  });
+  await logAction({ userId: me.id, actionType: 'decline', itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, note: 'Declined — auto checked in' });
+  revalidatePath('/account/accept');
+  redirect('/account/accept');
+}
+
+export async function createRequestAction(formData: FormData) {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  const itemType = String(formData.get('itemType') ?? 'asset');
+  const itemId = parseIntOrNull(formData.get('itemId'));
+  const itemName = str(formData.get('itemName')) ?? 'Item';
+  const req = await prisma.assetRequest.create({
+    data: { itemType, itemId, itemName, qty: parseIntOrNull(formData.get('qty')) ?? 1, note: str(formData.get('note')), requestedById: me.id },
+  });
+  await logAction({ userId: me.id, actionType: 'create', itemType: 'Request', itemId: req.id, itemLabel: itemName });
+  revalidatePath('/account/requests');
+  redirect('/account/requests');
+}
+
+export async function cancelRequestAction(id: number) {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  await prisma.assetRequest.update({ where: { id }, data: { status: 'canceled' } });
+  revalidatePath('/account/requests');
+  revalidatePath('/admin/requests');
+  redirect('/account/requests');
+}
+
+export async function fulfilRequestAction(id: number) {
+  const user = await requirePermission('assets.checkout');
+  const req = await prisma.assetRequest.findUnique({ where: { id } });
+  if (!req) throw new Error('Not found');
+  await prisma.assetRequest.update({ where: { id }, data: { status: 'fulfilled', fulfilledById: user.id } });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Request', itemId: id, itemLabel: req.itemName, note: 'Fulfilled' });
+  revalidatePath('/admin/requests');
+  if (req.itemType === 'asset' && req.itemId) redirect(`/hardware/${req.itemId}/checkout`);
+  if (req.itemType === 'model') redirect(`/hardware?filter=ready`);
+  redirect('/admin/requests');
+}
+
+export async function cancelRequestAdminAction(id: number) {
+  const user = await requirePermission('assets.checkout');
+  await prisma.assetRequest.update({ where: { id }, data: { status: 'canceled', fulfilledById: user.id } });
+  revalidatePath('/admin/requests');
+  redirect('/admin/requests');
+}
+
+/* ---------------- Settings & API tokens ---------------- */
+
+export async function saveSettingsAction(keys: string[], formData: FormData) {
+  await requirePermission('settings.manage');
+  for (const key of keys) {
+    const v = formData.get(key);
+    if (v === null) {
+      // checkbox unchecked
+      await setSetting(key, '0');
+    } else {
+      await setSetting(key, String(v));
+    }
+  }
+  revalidatePath('/admin');
+  redirect('/admin?saved=1');
+}
+
+export async function createApiTokenAction(formData: FormData) {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  const name = str(formData.get('name')) ?? 'Token';
+  const plain = randomBytes(32).toString('hex');
+  const tokenHash = createHash('sha256').update(plain).digest('hex');
+  await prisma.apiToken.create({ data: { userId: me.id, name, tokenHash } });
+  redirect(`/account/api-tokens?created=${plain}`);
+}
+
+export async function revokeApiTokenAction(id: number) {
+  const me = await getCurrentUser();
+  if (!me) throw new Error('Unauthorized');
+  await prisma.apiToken.deleteMany({ where: { id, userId: me.id } });
+  revalidatePath('/account/api-tokens');
+  redirect('/account/api-tokens');
+}

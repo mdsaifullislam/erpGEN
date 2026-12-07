@@ -1,0 +1,599 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         String    @default("user") // superadmin | admin | user
+  jobTitle     String?
+  phone        String?
+  employeeNum  String?
+  avatarUrl    String?
+  notes        String?
+  activated    Boolean   @default(true)
+  departmentId Int?
+  locationId   Int?
+  companyId    Int?
+  managerId    Int?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  department     Department? @relation(fields: [departmentId], references: [id])
+  location       Location?   @relation(fields: [locationId], references: [id])
+  company        Company?    @relation(fields: [companyId], references: [id])
+  manager        User?       @relation("UserManager", fields: [managerId], references: [id])
+  reports        User[]      @relation("UserManager")
+  groups         GroupUser[]
+  assetsAssigned Asset[]     @relation("AssetAssignedTo")
+  seatsAssigned  LicenseSeat[] @relation("SeatAssignedTo")
+  accessoryCheckouts AccessoryCheckout[]
+  consumableAssignments ConsumableAssignment[]
+  acceptances    CheckoutAcceptance[]
+  requests       AssetRequest[] @relation("RequestBy")
+  apiTokens      ApiToken[]
+  logs           ActionLog[]
+}
+
+model Group {
+  id          Int         @id @default(autoincrement())
+  name        String
+  permissions Json        @default("[]")
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  users       GroupUser[]
+}
+
+model GroupUser {
+  userId  Int
+  groupId Int
+  user    User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group   Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([userId, groupId])
+}
+
+model Setting {
+  key   String @id
+  value String?
+}
+
+model StatusLabel {
+  id        Int      @id @default(autoincrement())
+  name      String
+  type      String   @default("deployable") // deployable | pending | archived | undeployable
+  color     String   @default("#3c8dbc")
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  assets    Asset[]
+}
+
+model Category {
+  id               Int      @id @default(autoincrement())
+  name             String
+  type             String   @default("asset") // asset | model | license | accessory | component | consumable
+  eulaText         String?
+  requireAcceptance Boolean @default(false)
+  checkinEmail     Boolean  @default(false)
+  imageUrl         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  models           AssetModel[]
+  licenses         License[]
+  accessories      Accessory[]
+  components       Component[]
+  consumables      Consumable[]
+  kits             Kit[]
+}
+
+model Manufacturer {
+  id           Int      @id @default(autoincrement())
+  name         String
+  url          String?
+  supportUrl   String?
+  supportPhone String?
+  supportEmail String?
+  imageUrl     String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  models       AssetModel[]
+  licenses     License[]
+  accessories  Accessory[]
+  consumables  Consumable[]
+}
+
+model Supplier {
+  id          Int      @id @default(autoincrement())
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  fax         String?
+  address     String?
+  city        String?
+  state       String?
+  country     String?
+  zip         String?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  assets      Asset[]
+  licenses    License[]
+  accessories Accessory[]
+  consumables Consumable[]
+  maintenances Maintenance[]
+}
+
+model Location {
+  id        Int        @id @default(autoincrement())
+  name      String
+  parentId  Int?
+  address   String?
+  city      String?
+  state     String?
+  country   String?
+  zip       String?
+  imageUrl  String?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  parent    Location?  @relation("LocTree", fields: [parentId], references: [id])
+  children  Location[] @relation("LocTree")
+  users     User[]
+  departments Department[]
+  assets    Asset[]    @relation("AssetLocation")
+  assetsAssigned Asset[] @relation("AssetAssignedLocation")
+  accessories Accessory[]
+  components  Component[]
+  consumables Consumable[]
+}
+
+model Company {
+  id        Int      @id @default(autoincrement())
+  name      String
+  imageUrl  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  users     User[]
+  assets    Asset[]
+  licenses  License[]
+  accessories Accessory[]
+  components Component[]
+  consumables Consumable[]
+}
+
+model Department {
+  id         Int      @id @default(autoincrement())
+  name       String
+  locationId Int?
+  managerId  Int?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  location   Location? @relation(fields: [locationId], references: [id])
+  users      User[]
+}
+
+model Depreciation {
+  id        Int      @id @default(autoincrement())
+  name      String
+  months    Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  models    AssetModel[]
+  licenses  License[]
+}
+
+model Fieldset {
+  id        Int           @id @default(autoincrement())
+  name      String
+  notes     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  fields    CustomField[]
+  models    AssetModel[]
+}
+
+model CustomField {
+  id          Int      @id @default(autoincrement())
+  fieldsetId  Int
+  name        String
+  element     String   @default("text") // text | textarea | select | checkbox | date | radio
+  fieldValues String? // options, one per line for select/radio
+  format      String?
+  helpText    String?
+  required    Boolean  @default(false)
+  isUnique    Boolean  @default(false)
+  showInList  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  fieldset    Fieldset @relation(fields: [fieldsetId], references: [id], onDelete: Cascade)
+}
+
+model AssetModel {
+  id             Int         @id @default(autoincrement())
+  name           String
+  modelNumber    String?
+  categoryId     Int?
+  manufacturerId Int?
+  fieldsetId     Int?
+  depreciationId Int?
+  eolMonths      Int?
+  notes          String?
+  imageUrl       String?
+  requestable    Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  category       Category?   @relation(fields: [categoryId], references: [id])
+  manufacturer   Manufacturer? @relation(fields: [manufacturerId], references: [id])
+  fieldset       Fieldset?   @relation(fields: [fieldsetId], references: [id])
+  depreciation   Depreciation? @relation(fields: [depreciationId], references: [id])
+  assets         Asset[]
+  kitItems       KitModel[]
+}
+
+model Asset {
+  id                Int       @id @default(autoincrement())
+  name              String
+  assetTag          String    @unique
+  serial            String?
+  modelId           Int
+  statusId          Int
+  supplierId        Int?
+  companyId         Int?
+  locationId        Int? // ready-to-deploy / default location
+  assignedToId      Int?
+  assignedLocationId Int?
+  assignedAssetId   Int?
+  checkoutToType    String? // user | location | asset
+  purchaseDate      DateTime?
+  purchaseCost      Float?
+  orderNumber       String?
+  warrantyMonths    Int?
+  requestable       Boolean   @default(false)
+  imageUrl          String?
+  notes             String?
+  customFields      Json      @default("{}")
+  lastCheckoutAt    DateTime?
+  lastCheckinAt     DateTime?
+  expectedCheckin   DateTime?
+  lastAuditDate     DateTime?
+  nextAuditDate     DateTime?
+  deletedAt         DateTime?
+  createdById       Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  model             AssetModel @relation(fields: [modelId], references: [id])
+  status            StatusLabel @relation(fields: [statusId], references: [id])
+  supplier          Supplier?  @relation(fields: [supplierId], references: [id])
+  company           Company?   @relation(fields: [companyId], references: [id])
+  location          Location?  @relation("AssetLocation", fields: [locationId], references: [id])
+  assignedTo        User?      @relation("AssetAssignedTo", fields: [assignedToId], references: [id])
+  assignedLocation  Location?  @relation("AssetAssignedLocation", fields: [assignedLocationId], references: [id])
+  assignedAsset     Asset?     @relation("AssetToAsset", fields: [assignedAssetId], references: [id])
+  checkedOutAssets  Asset[]    @relation("AssetToAsset")
+  seats             LicenseSeat[]
+  components        ComponentAsset[]
+  maintenances      Maintenance[]
+  acceptances       CheckoutAcceptance[]
+}
+
+model License {
+  id             Int         @id @default(autoincrement())
+  name           String
+  productKey     String?
+  categoryId     Int?
+  manufacturerId Int?
+  supplierId     Int?
+  companyId      Int?
+  depreciationId Int?
+  seats          Int         @default(1)
+  purchaseDate   DateTime?
+  purchaseCost   Float?
+  expirationDate DateTime?
+  terminationDate DateTime?
+  licensedToName String?
+  licensedToEmail String?
+  reassignable   Boolean     @default(true)
+  notes          String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  category       Category?   @relation(fields: [categoryId], references: [id])
+  manufacturer   Manufacturer? @relation(fields: [manufacturerId], references: [id])
+  supplier       Supplier?   @relation(fields: [supplierId], references: [id])
+  company        Company?    @relation(fields: [companyId], references: [id])
+  depreciation   Depreciation? @relation(fields: [depreciationId], references: [id])
+  licenseSeats   LicenseSeat[]
+  kitItems       KitLicense[]
+}
+
+model LicenseSeat {
+  id           Int      @id @default(autoincrement())
+  licenseId    Int
+  assetId      Int?
+  assignedToId Int?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  license      License  @relation(fields: [licenseId], references: [id], onDelete: Cascade)
+  asset        Asset?   @relation(fields: [assetId], references: [id])
+  assignedTo   User?    @relation("SeatAssignedTo", fields: [assignedToId], references: [id])
+}
+
+model Accessory {
+  id             Int      @id @default(autoincrement())
+  name           String
+  categoryId     Int?
+  manufacturerId Int?
+  supplierId     Int?
+  locationId     Int?
+  companyId      Int?
+  modelNumber    String?
+  qty            Int      @default(1)
+  minQty         Int?
+  purchaseDate   DateTime?
+  purchaseCost   Float?
+  orderNumber    String?
+  imageUrl       String?
+  notes          String?
+  requestable    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  category       Category? @relation(fields: [categoryId], references: [id])
+  manufacturer   Manufacturer? @relation(fields: [manufacturerId], references: [id])
+  supplier       Supplier? @relation(fields: [supplierId], references: [id])
+  location       Location? @relation(fields: [locationId], references: [id])
+  company        Company? @relation(fields: [companyId], references: [id])
+  checkouts      AccessoryCheckout[]
+  kitItems       KitAccessory[]
+}
+
+model AccessoryCheckout {
+  id           Int       @id @default(autoincrement())
+  accessoryId  Int
+  assignedToId Int
+  qty          Int       @default(1)
+  note         String?
+  checkedOutAt DateTime  @default(now())
+  checkedInAt  DateTime?
+  createdById  Int?
+  accessory    Accessory @relation(fields: [accessoryId], references: [id], onDelete: Cascade)
+  assignedTo   User      @relation(fields: [assignedToId], references: [id])
+}
+
+model Component {
+  id           Int      @id @default(autoincrement())
+  name         String
+  serial       String?
+  categoryId   Int?
+  locationId   Int?
+  companyId    Int?
+  qty          Int      @default(1)
+  minQty       Int?
+  purchaseDate DateTime?
+  purchaseCost Float?
+  orderNumber  String?
+  imageUrl     String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  category     Category? @relation(fields: [categoryId], references: [id])
+  location     Location? @relation(fields: [locationId], references: [id])
+  company      Company? @relation(fields: [companyId], references: [id])
+  assets       ComponentAsset[]
+  kitItems     KitComponent[]
+}
+
+model ComponentAsset {
+  id          Int       @id @default(autoincrement())
+  componentId Int
+  assetId     Int
+  qty         Int       @default(1)
+  assignedAt  DateTime  @default(now())
+  component   Component @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([componentId, assetId])
+}
+
+model Consumable {
+  id             Int      @id @default(autoincrement())
+  name           String
+  categoryId     Int?
+  manufacturerId Int?
+  supplierId     Int?
+  locationId     Int?
+  companyId      Int?
+  modelNumber    String?
+  itemNo         String?
+  qty            Int      @default(0)
+  minQty         Int?
+  purchaseDate   DateTime?
+  purchaseCost   Float?
+  orderNumber    String?
+  imageUrl       String?
+  notes          String?
+  requestable    Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  category       Category? @relation(fields: [categoryId], references: [id])
+  manufacturer   Manufacturer? @relation(fields: [manufacturerId], references: [id])
+  supplier       Supplier? @relation(fields: [supplierId], references: [id])
+  location       Location? @relation(fields: [locationId], references: [id])
+  company        Company? @relation(fields: [companyId], references: [id])
+  assignments    ConsumableAssignment[]
+  kitItems       KitConsumable[]
+}
+
+model ConsumableAssignment {
+  id           Int        @id @default(autoincrement())
+  consumableId Int
+  assignedToId Int
+  qty          Int        @default(1)
+  note         String?
+  createdById  Int?
+  createdAt    DateTime   @default(now())
+  consumable   Consumable @relation(fields: [consumableId], references: [id], onDelete: Cascade)
+  assignedTo   User       @relation(fields: [assignedToId], references: [id])
+}
+
+model Kit {
+  id         Int      @id @default(autoincrement())
+  name       String
+  categoryId Int?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  category   Category? @relation(fields: [categoryId], references: [id])
+  models     KitModel[]
+  licenses   KitLicense[]
+  accessories KitAccessory[]
+  consumables KitConsumable[]
+  components KitComponent[]
+}
+
+model KitModel {
+  id      Int        @id @default(autoincrement())
+  kitId   Int
+  modelId Int
+  qty     Int        @default(1)
+  kit     Kit        @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  model   AssetModel @relation(fields: [modelId], references: [id])
+
+  @@unique([kitId, modelId])
+}
+
+model KitLicense {
+  id        Int     @id @default(autoincrement())
+  kitId     Int
+  licenseId Int
+  qty       Int     @default(1)
+  kit       Kit     @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  license   License @relation(fields: [licenseId], references: [id])
+
+  @@unique([kitId, licenseId])
+}
+
+model KitAccessory {
+  id          Int       @id @default(autoincrement())
+  kitId       Int
+  accessoryId Int
+  qty         Int       @default(1)
+  kit         Kit       @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  accessory   Accessory @relation(fields: [accessoryId], references: [id])
+
+  @@unique([kitId, accessoryId])
+}
+
+model KitConsumable {
+  id           Int        @id @default(autoincrement())
+  kitId        Int
+  consumableId Int
+  qty          Int        @default(1)
+  kit          Kit        @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  consumable   Consumable @relation(fields: [consumableId], references: [id])
+
+  @@unique([kitId, consumableId])
+}
+
+model KitComponent {
+  id          Int       @id @default(autoincrement())
+  kitId       Int
+  componentId Int
+  qty         Int       @default(1)
+  kit         Kit       @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  component   Component @relation(fields: [componentId], references: [id])
+
+  @@unique([kitId, componentId])
+}
+
+model MaintenanceType {
+  id           Int           @id @default(autoincrement())
+  name         String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  maintenances Maintenance[]
+}
+
+model Maintenance {
+  id             Int       @id @default(autoincrement())
+  assetId        Int
+  typeId         Int?
+  title          String
+  supplierId     Int?
+  startDate      DateTime?
+  completionDate DateTime?
+  cost           Float?
+  notes          String?
+  createdById    Int?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  asset          Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  type           MaintenanceType? @relation(fields: [typeId], references: [id])
+  supplier       Supplier? @relation(fields: [supplierId], references: [id])
+}
+
+model CheckoutAcceptance {
+  id            Int       @id @default(autoincrement())
+  assetId       Int
+  assignedToId  Int
+  acceptedAt    DateTime?
+  declinedAt    DateTime?
+  signatureName String?
+  note          String?
+  createdAt     DateTime  @default(now())
+  asset         Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assignedTo    User      @relation(fields: [assignedToId], references: [id])
+}
+
+model AssetRequest {
+  id           Int      @id @default(autoincrement())
+  itemType     String // asset | model | accessory | consumable | license
+  itemId       Int?
+  itemName     String
+  qty          Int      @default(1)
+  note         String?
+  status       String   @default("pending") // pending | fulfilled | canceled
+  requestedById Int
+  fulfilledById Int?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  requestedBy  User     @relation("RequestBy", fields: [requestedById], references: [id])
+}
+
+model ActionLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int?
+  actionType  String // create | update | delete | checkout | checkin | audit | restore | accept | decline
+  itemType    String
+  itemId      Int?
+  itemLabel   String?
+  targetType  String?
+  targetId    Int?
+  targetLabel String?
+  note        String?
+  createdAt   DateTime @default(now())
+  user        User?    @relation(fields: [userId], references: [id])
+}
+
+model ApiToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  name       String
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

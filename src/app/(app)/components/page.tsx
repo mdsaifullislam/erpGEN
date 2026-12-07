@@ -1,0 +1,57 @@
+import Link from 'next/link';
+import { prisma } from '@/lib/prisma';
+import { fmtDate, fmtMoney } from '@/lib/utils';
+import PageHeader, { CreateButton } from '@/components/PageHeader';
+
+export const dynamic = 'force-dynamic';
+
+export default async function ListPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const { q } = await searchParams;
+  const items = await prisma.component.findMany({
+    where: q ? { name: { contains: q, mode: 'insensitive' } } : {},
+    include: { category: true, assets: true, location: true },
+    orderBy: { id: 'desc' },
+    take: 500,
+  });
+  return (
+    <div>
+      <PageHeader title="Components">
+        <a href="/api/export?module=components" className="btn btn-default">Export</a>
+        <CreateButton href="/components/new" label="Create New" />
+      </PageHeader>
+      <form method="get" className="mb-3 flex gap-2">
+        <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
+        <button className="btn btn-default" type="submit">Search</button>
+      </form>
+      <div className="card">
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Name</th><th>Category</th><th>Model No.</th><th>Location</th><th>Purchase Date</th><th>Qty</th><th>Remaining</th><th>Purchase Cost</th><th>Actions</th></tr></thead>
+            <tbody>
+              {items.map((i) => {
+                const remaining = i.qty - (i.assets?.reduce((s, a) => s + a.qty, 0) ?? 0);
+                return (
+                  <tr key={i.id}>
+                    <td><Link className="link font-medium" href={`/components/${i.id}`}>{i.imageUrl ? <img src={i.imageUrl} alt="" className="inline h-8 w-8 object-cover rounded mr-2" /> : null}{i.name}</Link></td>
+                    <td>{i.category?.name ?? '—'}</td>
+                    <td>{(i as { modelNumber?: string | null }).modelNumber ?? '—'}</td>
+                    <td>{i.location?.name ?? '—'}</td>
+                    <td>{fmtDate(i.purchaseDate)}</td>
+                    <td>{i.qty}</td>
+                    <td>{remaining}</td>
+                    <td>{fmtMoney(i.purchaseCost)}</td>
+                    <td className="whitespace-nowrap">
+                      <Link href={`/components/${i.id}`} className="btn btn-default btn-sm mr-1">View</Link>
+                      <Link href={`/components/${i.id}/edit`} className="btn btn-default btn-sm">Edit</Link>
+                    </td>
+                  </tr>
+                );
+              })}
+              {items.length === 0 && <tr><td colSpan={9} className="text-center text-gray-500 py-6">No items found.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

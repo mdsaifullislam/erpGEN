@@ -1,0 +1,308 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { prisma } from '../prisma';
+import { requirePermission, getCurrentUser } from '../auth';
+import { logAction } from '../log';
+import { nextAssetTag, getSettings } from '../settings';
+import { parseDate, parseFloatOrNull, parseIntOrNull, str, addMonths } from '../utils';
+
+async function deployedStatusId(): Promise<number | null> {
+  const s = await prisma.statusLabel.findFirst({ where: { name: { contains: 'Deployed', mode: 'insensitive' }, type: 'deployable' } });
+  if (s) return s.id;
+  const any = await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
+  return any?.id ?? null;
+}
+
+async function readyStatusId(): Promise<number | null> {
+  const s = await prisma.statusLabel.findFirst({ where: { name: { contains: 'Ready', mode: 'insensitive' } } });
+  if (s) return s.id;
+  const any = await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
+  return any?.id ?? null;
+}
+
+function collectCustomFields(formData: FormData): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of formData.entries()) {
+    if (k.startsWith('cf_')) out[k.slice(3)] = String(v);
+  }
+  return out;
+}
+
+export async function createAssetAction(formData: FormData) {
+  const user = await requirePermission('assets.create');
+  const modelId = parseIntOrNull(formData.get('modelId'));
+  const statusId = parseIntOrNull(formData.get('statusId'));
+  if (!modelId || !statusId) throw new Error('Model and status are required');
+  const tag = str(formData.get('assetTag')) ?? (await nextAssetTag());
+  const settings = await getSettings();
+  const purchaseDate = parseDate(formData.get('purchaseDate'));
+  const asset = await prisma.asset.create({
+    data: {
+      name: str(formData.get('name')) ?? 'Unnamed Asset',
+      assetTag: tag,
+      serial: str(formData.get('serial')),
+      modelId,
+      statusId,
+      supplierId: parseIntOrNull(formData.get('supplierId')),
+      companyId: parseIntOrNull(formData.get('companyId')),
+      locationId: parseIntOrNull(formData.get('locationId')),
+      purchaseDate,
+      purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+      orderNumber: str(formData.get('orderNumber')),
+      warrantyMonths: parseIntOrNull(formData.get('warrantyMonths')),
+      imageUrl: str(formData.get('imageUrl')),
+      requestable: formData.get('requestable') === 'on',
+      notes: str(formData.get('notes')),
+      customFields: collectCustomFields(formData),
+      nextAuditDate: purchaseDate ? addMonths(new Date(), parseInt(settings.audit_interval_months || '12', 10)) : null,
+      createdById: user.id,
+    },
+  });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})` });
+  revalidatePath('/hardware');
+  redirect(`/hardware/${asset.id}`);
+}
+
+export async function updateAssetAction(id: number, formData: FormData) {
+  const user = await requirePermission('assets.edit');
+  const modelId = parseIntOrNull(formData.get('modelId'));
+  const statusId = parseIntOrNull(formData.get('statusId'));
+  if (!modelId || !statusId) throw new Error('Model and status are required');
+  const existing = await prisma.asset.findUnique({ where: { id } });
+  const prevCustom = (existing?.customFields as Record<string, string>) ?? {};
+  const asset = await prisma.asset.update({
+    where: { id },
+    data: {
+      name: str(formData.get('name')) ?? 'Unnamed Asset',
+      assetTag: str(formData.get('assetTag')) ?? undefined,
+      serial: str(formData.get('serial')),
+      modelId,
+      statusId,
+      supplierId: parseIntOrNull(formData.get('supplierId')),
+      companyId: parseIntOrNull(formData.get('companyId')),
+      locationId: parseIntOrNull(formData.get('locationId')),
+      purchaseDate: parseDate(formData.get('purchaseDate')),
+      purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+      orderNumber: str(formData.get('orderNumber')),
+      warrantyMonths: parseIntOrNull(formData.get('warrantyMonths')),
+      imageUrl: str(formData.get('imageUrl')),
+      requestable: formData.get('requestable') === 'on',
+      notes: str(formData.get('notes')),
+      customFields: { ...prevCustom, ...collectCustomFields(formData) },
+    },
+  });
+  await logAction({ userId: user.id, actionType: 'update', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})` });
+  revalidatePath('/hardware');
+  redirect(`/hardware/${id}`);
+}
+
+export async function deleteAssetAction(id: number) {
+  const user = await requirePermission('assets.delete');
+  const asset = await prisma.asset.update({ where: { id }, data: { deletedAt: new Date() } });
+  await logAction({ userId: user.id, actionType: 'delete', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})` });
+  revalidatePath('/hardware');
+  redirect('/hardware');
+}
+
+export async function restoreAssetAction(id: number) {
+  const user = await requirePermission('assets.delete');
+  const asset = await prisma.asset.update({ where: { id }, data: { deletedAt: null } });
+  await logAction({ userId: user.id, actionType: 'restore', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})` });
+  revalidatePath('/hardware');
+  redirect('/hardware?filter=deleted');
+}
+
+export async function cloneAssetAction(id: number) {
+  const user = await requirePermission('assets.create');
+  const src = await prisma.asset.findUnique({ where: { id } });
+  if (!src) throw new Error('Asset not found');
+  const tag = await nextAssetTag();
+  const copy = await prisma.asset.create({
+    data: {
+      name: src.name,
+      assetTag: tag,
+      serial: null,
+      modelId: src.modelId,
+      statusId: (await readyStatusId()) ?? src.statusId,
+      supplierId: src.supplierId,
+      companyId: src.companyId,
+      locationId: src.locationId,
+      purchaseDate: src.purchaseDate,
+      purchaseCost: src.purchaseCost,
+      orderNumber: src.orderNumber,
+      warrantyMonths: src.warrantyMonths,
+      imageUrl: src.imageUrl,
+      requestable: src.requestable,
+      notes: src.notes,
+      customFields: (src.customFields as Record<string, string>) ?? {},
+      createdById: user.id,
+    },
+  });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Asset', itemId: copy.id, itemLabel: `${copy.name} (${copy.assetTag})`, note: `Cloned from ${src.assetTag}` });
+  revalidatePath('/hardware');
+  redirect(`/hardware/${copy.id}`);
+}
+
+export async function checkoutAssetAction(id: number, formData: FormData) {
+  const user = await requirePermission('assets.checkout');
+  const asset = await prisma.asset.findUnique({ where: { id }, include: { model: { include: { category: true } } } });
+  if (!asset) throw new Error('Asset not found');
+  const toType = String(formData.get('checkoutToType') ?? 'user');
+  const note = str(formData.get('note'));
+  const expected = parseDate(formData.get('expectedCheckin'));
+  const statusId = (await deployedStatusId()) ?? asset.statusId;
+  let targetLabel = '';
+  let targetType: string | null = null;
+  let targetId: number | null = null;
+  const data: Record<string, unknown> = {
+    checkoutToType: toType,
+    statusId,
+    lastCheckoutAt: new Date(),
+    expectedCheckin: expected,
+    assignedToId: null,
+    assignedLocationId: null,
+    assignedAssetId: null,
+  };
+  if (toType === 'user') {
+    const uid = parseIntOrNull(formData.get('assignedUserId'));
+    if (!uid) throw new Error('Select a user');
+    const target = await prisma.user.findUnique({ where: { id: uid } });
+    data.assignedToId = uid;
+    targetLabel = target?.name ?? `User #${uid}`;
+    targetType = 'User'; targetId = uid;
+    if (asset.model.category?.requireAcceptance) {
+      await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid } });
+    }
+  } else if (toType === 'location') {
+    const lid = parseIntOrNull(formData.get('assignedLocationId'));
+    if (!lid) throw new Error('Select a location');
+    const target = await prisma.location.findUnique({ where: { id: lid } });
+    data.assignedLocationId = lid;
+    targetLabel = target?.name ?? `Location #${lid}`;
+    targetType = 'Location'; targetId = lid;
+  } else {
+    const aid = parseIntOrNull(formData.get('assignedAssetId'));
+    if (!aid) throw new Error('Select an asset');
+    const target = await prisma.asset.findUnique({ where: { id: aid } });
+    data.assignedAssetId = aid;
+    targetLabel = target ? `${target.name} (${target.assetTag})` : `Asset #${aid}`;
+    targetType = 'Asset'; targetId = aid;
+  }
+  await prisma.asset.update({ where: { id }, data });
+  await logAction({
+    userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id,
+    itemLabel: `${asset.name} (${asset.assetTag})`, targetType, targetId, targetLabel, note,
+  });
+  revalidatePath('/hardware');
+  redirect(`/hardware/${id}`);
+}
+
+export async function checkinAssetAction(id: number, formData: FormData) {
+  const user = await requirePermission('assets.checkin');
+  const asset = await prisma.asset.findUnique({
+    where: { id },
+    include: { assignedTo: true, assignedLocation: true, assignedAsset: true },
+  });
+  if (!asset) throw new Error('Asset not found');
+  const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
+  const note = str(formData.get('note'));
+  await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
+  await prisma.asset.update({
+    where: { id },
+    data: {
+      assignedToId: null,
+      assignedLocationId: null,
+      assignedAssetId: null,
+      checkoutToType: null,
+      expectedCheckin: null,
+      lastCheckinAt: new Date(),
+      statusId: (await readyStatusId()) ?? asset.statusId,
+    },
+  });
+  await logAction({
+    userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id,
+    itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note,
+  });
+  revalidatePath('/hardware');
+  redirect(`/hardware/${id}`);
+}
+
+export async function auditAssetAction(id: number, formData: FormData) {
+  const user = await requirePermission('assets.edit');
+  const settings = await getSettings();
+  const months = parseInt(settings.audit_interval_months || '12', 10);
+  const now = new Date();
+  const next = parseDate(formData.get('nextAuditDate')) ?? addMonths(now, months);
+  const asset = await prisma.asset.update({ where: { id }, data: { lastAuditDate: now, nextAuditDate: next } });
+  await logAction({ userId: user.id, actionType: 'audit', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, note: str(formData.get('note')) });
+  revalidatePath('/hardware');
+  redirect(`/hardware/${id}`);
+}
+
+function parseIds(formData: FormData): number[] {
+  return formData.getAll('ids').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
+}
+
+export async function bulkCheckoutAction(formData: FormData) {
+  const user = await requirePermission('assets.checkout');
+  const ids = parseIds(formData);
+  const uid = parseIntOrNull(formData.get('assignedUserId'));
+  if (!uid || ids.length === 0) throw new Error('Select assets and a user');
+  const target = await prisma.user.findUnique({ where: { id: uid } });
+  const statusId = await deployedStatusId();
+  for (const id of ids) {
+    const asset = await prisma.asset.findUnique({ where: { id }, include: { model: { include: { category: true } } } });
+    if (!asset || asset.assignedToId) continue;
+    await prisma.asset.update({
+      where: { id },
+      data: { assignedToId: uid, checkoutToType: 'user', statusId: statusId ?? asset.statusId, lastCheckoutAt: new Date() },
+    });
+    if (asset.model.category?.requireAcceptance) {
+      await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid } });
+    }
+    await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetId: uid, targetLabel: target?.name });
+  }
+  revalidatePath('/hardware');
+  redirect('/hardware');
+}
+
+export async function bulkEditAction(formData: FormData) {
+  const user = await requirePermission('assets.edit');
+  const ids = parseIds(formData);
+  if (ids.length === 0) throw new Error('Select assets');
+  const data: Record<string, unknown> = {};
+  const statusId = parseIntOrNull(formData.get('statusId'));
+  const locationId = parseIntOrNull(formData.get('locationId'));
+  const companyId = parseIntOrNull(formData.get('companyId'));
+  const supplierId = parseIntOrNull(formData.get('supplierId'));
+  if (statusId) data.statusId = statusId;
+  if (locationId) data.locationId = locationId;
+  if (companyId) data.companyId = companyId;
+  if (supplierId) data.supplierId = supplierId;
+  if (Object.keys(data).length === 0) throw new Error('Nothing to update');
+  await prisma.asset.updateMany({ where: { id: { in: ids } }, data });
+  for (const id of ids) {
+    const asset = await prisma.asset.findUnique({ where: { id } });
+    await logAction({ userId: user.id, actionType: 'update', itemType: 'Asset', itemId: id, itemLabel: asset ? `${asset.name} (${asset.assetTag})` : `#${id}`, note: 'Bulk edit' });
+  }
+  revalidatePath('/hardware');
+  redirect('/hardware');
+}
+
+export async function bulkDeleteAction(formData: FormData) {
+  const user = await requirePermission('assets.delete');
+  const ids = parseIds(formData);
+  if (ids.length === 0) throw new Error('Select assets');
+  await prisma.asset.updateMany({ where: { id: { in: ids } }, data: { deletedAt: new Date() } });
+  for (const id of ids) {
+    await logAction({ userId: user.id, actionType: 'delete', itemType: 'Asset', itemId: id, note: 'Bulk delete' });
+  }
+  revalidatePath('/hardware');
+  redirect('/hardware');
+}
+
+export async function getMe() {
+  return getCurrentUser();
+}
