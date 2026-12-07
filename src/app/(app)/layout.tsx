@@ -29,6 +29,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen flex flex-col" data-theme={user.darkMode ? 'dark' : 'light'}>
+      <div className="print-header">
+        <div className="print-header-title">{settings.site_name}{settings.company_name ? ` — ${settings.company_name}` : ''}</div>
+        <div className="print-header-meta">Printed by {user.name} · {new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+      </div>
       {settings.custom_css ? <style dangerouslySetInnerHTML={{ __html: settings.custom_css }} /> : null}
       {settings.custom_header_code ? <div dangerouslySetInnerHTML={{ __html: settings.custom_header_code }} /> : null}
       <TopBar

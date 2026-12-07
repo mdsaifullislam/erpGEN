@@ -107,3 +107,52 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
 [data-theme="dark"] .text-gray-500, [data-theme="dark"] .text-gray-600, [data-theme="dark"] .text-gray-700 { color: #a7b6bd !important; }
 [data-theme="dark"] .bg-white { background: #222d32 !important; }
 [data-theme="dark"] .bg-gray-50 { background: #2c3b41 !important; }
+
+/* ================= Global print system (every page & report) =================
+   Default: A4 portrait, ~14mm margins, page-number footer via margin boxes
+   (Chromium). Wide reports opt into landscape with the .print-landscape class
+   on their root element. Label pages override size/margin with their own
+   inline @page rule (it comes later in the document, so it wins) and
+   .print-area pages suppress the print header. */
+@page {
+  size: A4 portrait;
+  margin: 14mm 12mm;
+  @bottom-left { content: "erpGEN Asset Management"; font-size: 9px; color: #888; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #888; }
+}
+@page landscape-page {
+  size: A4 landscape;
+  margin: 12mm;
+  @bottom-left { content: "erpGEN Asset Management"; font-size: 9px; color: #888; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; color: #888; }
+}
+.print-landscape { page: landscape-page; }
+.print-header { display: none; }
+
+@media print {
+  body { background: #fff !important; }
+  /* Chrome: topbar, sidebar, footer, tab bars, and anything marked print-hide */
+  header, aside, footer, .tabs-nav, .print-hide { display: none !important; }
+  /* Controls never print: buttons, links styled as buttons, form fields */
+  .btn, button, input, select, textarea { display: none !important; }
+  main { padding: 0 !important; margin: 0 !important; }
+  a { color: #000 !important; text-decoration: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #d0d0d0 !important; border-top: 1px solid #d0d0d0 !important; }
+  /* Print header block (site/company, printed-by, date/time) */
+  .print-header { display: block; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 2px solid #333; }
+  .print-header-title { font-size: 16px; font-weight: 700; }
+  .print-header-meta { font-size: 10px; color: #555; margin-top: 2px; }
+  body:has(.print-area) .print-header { display: none !important; }
+  /* Tables: compact, bordered, header row repeats, rows never split */
+  .table { font-size: 11px; width: 100%; border-collapse: collapse; }
+  .table th, .table td { border: 1px solid #c9c9c9 !important; padding: 4px 6px; }
+  .table thead { display: table-header-group; }
+  .table tfoot { display: table-footer-group; }
+  .table tr { page-break-inside: avoid; break-inside: avoid; }
+  .table tbody tr:hover, .table-striped tbody tr:hover { background: transparent; }
+  /* Neutralise dark-mode colours when printing */
+  [data-theme="dark"] main { color: #000; }
+  [data-theme="dark"] .card { background: #fff !important; color: #000 !important; }
+  [data-theme="dark"] .table th { background: #f0f0f0 !important; color: #000 !important; }
+  [data-theme="dark"] .table-striped tbody tr:nth-of-type(odd) { background: #fff !important; }
+}

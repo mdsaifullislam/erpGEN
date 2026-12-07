@@ -39,7 +39,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         <a href="/api/export?module=people" className="btn btn-default">Export</a>
         <CreateButton href="/people/new" label="Create New" />
       </PageHeader>
-      <div className="flex justify-end mb-2">
+      <div className="flex justify-end mb-2 print-hide">
         <ColumnChooser storageKey="cols-people" columns={[
           { key: 'title', label: 'Title' }, { key: 'email', label: 'Email' }, { key: 'department', label: 'Department' },
           { key: 'location', label: 'Location' }, { key: 'assets', label: 'Assets' }, { key: 'licenses', label: 'Licenses' },
@@ -62,7 +62,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       <div className="card">
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Name</th><th>Username</th><th data-col="title">Title</th><th data-col="email">Email</th><th data-col="department">Department</th><th data-col="location">Location</th><th data-col="assets">Assets</th><th data-col="licenses">Licenses</th><th data-col="accessories">Accessories</th><th data-col="consumables">Consumables</th><th data-col="lastlogin">Last Login</th><th>Login</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Username</th><th data-col="title">Title</th><th data-col="email">Email</th><th data-col="department">Department</th><th data-col="location">Location</th><th data-col="assets">Assets</th><th data-col="licenses">Licenses</th><th data-col="accessories">Accessories</th><th data-col="consumables">Consumables</th><th data-col="lastlogin">Last Login</th><th>Login</th><th className="print-hide">Actions</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
@@ -78,7 +78,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                   <td data-col="consumables">{u._count.consumableAssignments}</td>
                   <td data-col="lastlogin" className="whitespace-nowrap" title={u.lastLoginAt ? fmtDate(u.lastLoginAt) : undefined}>{relativeTime(u.lastLoginAt)}</td>
                   <td>{u.activated ? <span className="badge bg-green-600">Enabled</span> : <span className="badge bg-gray-500">Disabled</span>}</td>
-                  <td><Link href={`/people/${u.id}/edit`} className="btn btn-default btn-sm">Edit</Link></td>
+                  <td className="print-hide"><Link href={`/people/${u.id}/edit`} className="btn btn-default btn-sm">Edit</Link></td>
                 </tr>
               ))}
               {users.length === 0 && <tr><td colSpan={13} className="text-center text-gray-500 py-6">No people found.</td></tr>}

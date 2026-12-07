@@ -66,7 +66,7 @@ export default async function EntityListPage({
         <CreateButton href={`/settings/${entity}/new`} label={`Create ${def.singular}`} />
       </PageHeader>
       {error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{error}</div>}
-      <form method="get" className="mb-3 flex gap-2">
+      <form method="get" className="mb-3 flex gap-2 print-hide">
         <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>
       </form>
@@ -78,7 +78,7 @@ export default async function EntityListPage({
                 <th>ID</th>
                 {def.columns.map((c) => <th key={c.key}>{c.label}</th>)}
                 {countLabels.map((l) => <th key={l}>{l}</th>)}
-                <th className="text-right">Actions</th>
+                <th className="text-right print-hide">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -94,7 +94,7 @@ export default async function EntityListPage({
                     );
                   })}
                   {countLabels.map((l) => <td key={l}>{counts.get(r.id)?.[l] ?? 0}</td>)}
-                  <td className="text-right whitespace-nowrap">
+                  <td className="text-right whitespace-nowrap print-hide">
                     <Link href={`/settings/${entity}/${r.id}/edit`} className="btn btn-default btn-sm mr-1">Edit</Link>
                     <form action={deleteEntityAction.bind(null, entity, r.id)} className="inline">
                       <DeleteButton />

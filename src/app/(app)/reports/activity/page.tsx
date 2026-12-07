@@ -17,7 +17,7 @@ export default async function ActivityReport({ searchParams }: { searchParams: P
   ]);
   const actions = ['create', 'update', 'delete', 'checkout', 'checkin', 'audit', 'accept', 'decline', 'restore', 'login'];
   return (
-    <div>
+    <div className="print-landscape">
       <PageHeader title="Activity Report">
         <a href="/api/export?module=activity" className="btn btn-default">Export CSV</a>
       </PageHeader>

@@ -220,7 +220,7 @@ export default async function AssetDetailPage({ params, searchParams }: { params
                     </div>
                   </div>
                 )}
-                <div className="card">
+                <div className="card print-hide">
                   <div className="card-header">Audit Asset</div>
                   <div className="card-body">
                     <form action={auditAssetAction.bind(null, asset.id)} className="space-y-2">

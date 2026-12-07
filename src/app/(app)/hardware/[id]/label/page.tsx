@@ -23,7 +23,7 @@ export default async function LabelPage({ params }: { params: Promise<{ id: stri
     <div>
       {/* Printed page is exactly the label size; the .print-area rules in
           globals.css hide all app chrome so only the label prints. */}
-      <style>{`@page { size: ${w}mm ${h}mm; margin: 0; }`}</style>
+      <style>{`@page { size: ${w}mm ${h}mm; margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }`}</style>
       <div className="print:hidden">
         <PageHeader title={`Label — ${asset.assetTag}`}>
           <PrintButton />

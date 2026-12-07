@@ -2,7 +2,6 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { fmtDate } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
-import PrintButton from '@/components/PrintButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +18,6 @@ export default async function AssignedPrintPage() {
   return (
     <div>
       <PageHeader title={`Items Assigned to ${me.name}`}>
-        <PrintButton />
       </PageHeader>
       <div className="card">
         <div className="card-body space-y-6 text-sm">

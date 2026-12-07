@@ -35,7 +35,7 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
       <div className="card">
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Name</th><th>Category</th><th>Model No.</th><th>Location</th><th>Purchase Date</th><th>Qty</th><th>Remaining</th><th>Purchase Cost</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Category</th><th>Model No.</th><th>Location</th><th>Purchase Date</th><th>Qty</th><th>Remaining</th><th>Purchase Cost</th><th className="print-hide">Actions</th></tr></thead>
             <tbody>
               {items.map((i) => {
                 const remaining = i.qty - (i.checkouts?.filter((c) => !c.checkedInAt).reduce((s, c) => s + c.qty, 0) ?? 0);
@@ -49,7 +49,7 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
                     <td>{i.qty}</td>
                     <td>{remaining}</td>
                     <td>{fmtMoney(i.purchaseCost)}</td>
-                    <td className="whitespace-nowrap">
+                    <td className="whitespace-nowrap print-hide">
                       {showDeleted ? (
                         <form action={restoreAccessoryAction.bind(null, i.id)} className="inline"><button className="btn btn-success btn-sm" type="submit">Restore</button></form>
                       ) : (<>

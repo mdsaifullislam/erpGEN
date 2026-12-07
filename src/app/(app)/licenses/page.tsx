@@ -21,20 +21,20 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
         <CreateButton href="/licenses/new" label="Create New" />
       </PageHeader>
       {error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{error}</div>}
-      <div className="flex justify-end mb-2">
+      <div className="flex justify-end mb-2 print-hide">
         <ColumnChooser storageKey="cols-licenses" columns={[
           { key: 'key', label: 'Product Key' }, { key: 'expires', label: 'Expiration' },
           { key: 'manufacturer', label: 'Manufacturer' }, { key: 'total', label: 'Total Seats' }, { key: 'avail', label: 'Available' },
         ]} />
       </div>
-      <form method="get" className="mb-3 flex gap-2">
+      <form method="get" className="mb-3 flex gap-2 print-hide">
         <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>
       </form>
       <div className="card">
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Name</th><th data-col="key">Product Key</th><th data-col="expires">Expiration</th><th data-col="manufacturer">Manufacturer</th><th data-col="total">Total</th><th data-col="avail">Avail</th><th>% Remaining</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th data-col="key">Product Key</th><th data-col="expires">Expiration</th><th data-col="manufacturer">Manufacturer</th><th data-col="total">Total</th><th data-col="avail">Avail</th><th>% Remaining</th><th className="print-hide">Actions</th></tr></thead>
             <tbody>
               {licenses.map((l) => {
                 const used = l.licenseSeats.filter((s) => s.assetId || s.assignedToId).length;
@@ -52,7 +52,7 @@ export default async function LicensesPage({ searchParams }: { searchParams: Pro
                       <div className="w-28 bg-gray-200 rounded h-2 inline-block align-middle mr-2"><div className="bg-[#3c8dbc] h-2 rounded" style={{ width: `${pct}%` }} /></div>
                       {pct}%
                     </td>
-                    <td className="whitespace-nowrap">
+                    <td className="whitespace-nowrap print-hide">
                       <Link href={`/licenses/${l.id}`} className="btn btn-default btn-sm mr-1">Seats</Link>
                       <Link href={`/licenses/${l.id}/edit`} className="btn btn-default btn-sm">Edit</Link>
                     </td>

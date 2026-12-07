@@ -15,7 +15,7 @@ export default async function DepreciationReport() {
   });
   let totalCost = 0; let totalValue = 0;
   return (
-    <div>
+    <div className="print-landscape">
       <PageHeader title="Depreciation Report">
         <a href="/api/export?module=depreciation" className="btn btn-default">Export CSV</a>
       </PageHeader>

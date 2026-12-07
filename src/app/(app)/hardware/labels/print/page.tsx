@@ -33,7 +33,7 @@ export default async function BulkLabelsPrintPage({
 
   return (
     <div>
-      <style>{`@page { size: ${w}mm ${h}mm; margin: 0; }`}</style>
+      <style>{`@page { size: ${w}mm ${h}mm; margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }`}</style>
       <div className="print:hidden">
         <PageHeader title={`Print Labels — ${assets.length} label(s)`} breadcrumb="Assets / Print Labels">
           <Link href="/hardware/labels" className="btn btn-default">Back to picker</Link>

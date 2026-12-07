@@ -2,7 +2,6 @@ import { prisma } from '@/lib/prisma';
 import { getSettings } from '@/lib/settings';
 import { fmtDateTime, fmtMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
-import PrintButton from '@/components/PrintButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,8 +71,7 @@ export default async function ReorderReportPage() {
     <div>
       <div className="print:hidden">
         <PageHeader title="Reorder List" breadcrumb="Reports / Reorder List">
-          <PrintButton />
-        </PageHeader>
+          </PageHeader>
         <p className="text-sm text-gray-500 mb-3">
           Everything at or below its minimum quantity, with a suggested reorder quantity (restock to 2× minimum). Print this page to hand to purchasing.
         </p>

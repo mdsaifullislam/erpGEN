@@ -26,7 +26,7 @@ export default async function MaintenancesPage() {
         <div className="card">
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th></th><th>Asset</th><th>Title</th><th>Type</th><th>Responsible</th><th>Supplier</th><th>Start</th><th>Expected</th><th>Completion</th><th>Repeats</th><th>Cost</th><th>Actions</th></tr></thead>
+              <thead><tr><th></th><th>Asset</th><th>Title</th><th>Type</th><th>Responsible</th><th>Supplier</th><th>Start</th><th>Expected</th><th>Completion</th><th>Repeats</th><th>Cost</th><th className="print-hide">Actions</th></tr></thead>
               <tbody>
                 {items.map((m) => (
                   <tr key={m.id}>
@@ -41,7 +41,7 @@ export default async function MaintenancesPage() {
                     <td>{m.completionDate ? fmtDate(m.completionDate) : <span className="badge bg-amber-500">Open</span>}</td>
                     <td>{m.repeat ? <span className="badge bg-[#605ca8]">🔁 {m.repeat}</span> : '—'}</td>
                     <td>{fmtMoney(m.cost)}</td>
-                    <td className="whitespace-nowrap">
+                    <td className="whitespace-nowrap print-hide">
                       {!m.completionDate && (
                         <button className="btn btn-success btn-sm mr-1" type="submit" formAction={completeMaintenanceAction.bind(null, m.id)} title={m.repeat ? 'Complete (schedules the next occurrence)' : 'Mark complete'}>✓ Complete</button>
                       )}

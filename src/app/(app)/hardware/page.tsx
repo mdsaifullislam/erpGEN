@@ -114,7 +114,7 @@ export default async function HardwareListPage({
         </span>
       </div>
 
-      <form method="get" className="card mb-3">
+      <form method="get" className="card mb-3 print-hide">
         <div className="card-body flex flex-wrap gap-2 items-end">
           <div><label className="label">Search</label><input name="q" defaultValue={sp.q ?? ''} className="input w-48" placeholder="Name, tag, serial" /></div>
           <div><label className="label">Status</label>
@@ -159,7 +159,7 @@ export default async function HardwareListPage({
       </form>
 
       <form>
-        <div className="card mb-3">
+        <div className="card mb-3 print-hide">
           <div className="card-body flex flex-wrap gap-2 items-end">
             <div><label className="label">Bulk checkout to</label>
               <select name="bulkTargetType" className="input w-32">
@@ -210,7 +210,7 @@ export default async function HardwareListPage({
                   <th>Status</th><th>Checked Out To</th><th>Location</th><th data-col="manufacturer">Manufacturer</th><th data-col="supplier">Supplier</th><th data-col="purchasedate">Purchase Date</th>
                   <th data-col="purchasecost">Purchase Cost</th><th data-col="bookvalue">Book Value</th><th data-col="ordernumber">Order Number</th><th data-col="expectedcheckin">Expected Checkin</th>
                   {listFields.map((f) => <th key={f.id}>{f.name}</th>)}
-                  <th>Checkin/Checkout</th><th>Actions</th>
+                  <th className="print-hide">Checkin/Checkout</th><th className="print-hide">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -238,14 +238,14 @@ export default async function HardwareListPage({
                     <td data-col="ordernumber">{a.orderNumber ?? '—'}</td>
                     <td data-col="expectedcheckin" className="whitespace-nowrap">{a.expectedCheckin ? <span className={a.expectedCheckin < new Date() ? 'text-red-600 font-semibold' : ''}>{fmtDate(a.expectedCheckin)}</span> : '—'}</td>
                     {listFields.map((f) => <td key={f.id}>{cf[f.name] ?? '—'}</td>)}
-                    <td>
+                    <td className="print-hide">
                       {a.assignedToId || a.assignedLocationId || a.assignedAssetId ? (
                         <Link href={`/hardware/${a.id}/checkin`} className="btn btn-success btn-sm">Checkin</Link>
                       ) : a.status.type === 'deployable' && !a.deletedAt ? (
                         <Link href={`/hardware/${a.id}/checkout`} className="btn btn-checkout btn-sm">Checkout</Link>
                       ) : <span className="text-gray-400 text-xs">—</span>}
                     </td>
-                    <td className="whitespace-nowrap">
+                    <td className="whitespace-nowrap print-hide">
                       <Link href={`/hardware/${a.id}/edit`} className="btn btn-default btn-sm mr-1" title="Edit">✏️</Link>
                       <Link href={`/hardware/${a.id}/label`} className="btn btn-default btn-sm" title="Label">🏷️</Link>
                     </td>

@@ -154,7 +154,7 @@ export default async function CustomReportPage({
   const visibleCols = ALL_COLUMNS.filter((c) => selected.includes(c.key));
 
   return (
-    <div>
+    <div className="print-landscape">
       <PageHeader title={TYPES.find((t) => t.key === type)?.title ?? 'Custom Report'}>
         <a href={`/api/export?${csvParams.toString()}`} className="btn btn-default">Download CSV</a>
       </PageHeader>
@@ -180,7 +180,7 @@ export default async function CustomReportPage({
         </div>
       )}
 
-      <form method="get" className="card mb-3">
+      <form method="get" className="card mb-3 print-hide">
         <input type="hidden" name="type" value={type} />
         <div className="card-body space-y-3">
           <div>
@@ -217,7 +217,7 @@ export default async function CustomReportPage({
         </div>
       </form>
 
-      <form action={saveReportTemplateAction} className="card mb-3">
+      <form action={saveReportTemplateAction} className="card mb-3 print-hide">
         <div className="card-body flex flex-wrap gap-2 items-end">
           <input type="hidden" name="type" value={type} />
           {selected.map((c) => <input key={c} type="hidden" name="cols" value={c} />)}
