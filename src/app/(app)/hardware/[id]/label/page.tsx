@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { getSettings } from '@/lib/settings';
 import PageHeader from '@/components/PageHeader';
 import PrintButton from '@/components/PrintButton';
-import LabelSheet, { resolveLabelSize } from '@/components/LabelSheet';
+import LabelSheet from '@/components/LabelSheet';
+import { getActiveLabelTemplate } from '@/lib/labels';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,12 +12,12 @@ export default async function LabelPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const asset = await prisma.asset.findUnique({
     where: { id: parseInt(id, 10) },
-    include: { model: true, company: true },
+    include: { model: true, company: true, location: true },
   });
   if (!asset) notFound();
   const settings = await getSettings();
-  const { w, h } = resolveLabelSize(settings);
-  const custom = parseFloat(settings.label_width_mm || '') > 0 && parseFloat(settings.label_height_mm || '') > 0;
+  const template = await getActiveLabelTemplate(settings);
+  const { w, h } = template;
 
   return (
     <div>
@@ -30,11 +31,11 @@ export default async function LabelPage({ params }: { params: Promise<{ id: stri
       </div>
       <div className="flex justify-center py-2 print:py-0">
         <div className="print-area">
-          <LabelSheet asset={asset} settings={settings} w={w} h={h} />
+          <LabelSheet asset={asset} template={template} settings={settings} />
         </div>
       </div>
       <p className="text-sm text-gray-500 mt-3 text-center print:hidden">
-        Label size: {w}mm × {h}mm{custom ? ' (custom)' : ` (${settings.label_size})`}. Printing outputs only the label, at this size.
+        Label template: {template.name} — {w}mm × {h}mm. Printing outputs only the label, at this size.
       </p>
     </div>
   );

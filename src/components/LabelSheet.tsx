@@ -1,12 +1,8 @@
 import { qrSvg, barcodeSvg } from '@/lib/barcode';
+import type { ResolvedLabelTemplate } from '@/lib/labels';
+import { renderLabelTitle, LABEL_SIZES } from '@/lib/labels';
 
-// Physical label sizes (mm) for the Admin → Labels "Label Size" presets.
-// Custom label_width_mm / label_height_mm settings override these.
-export const LABEL_SIZES: Record<string, { w: number; h: number }> = {
-  small: { w: 57, h: 32 },
-  standard: { w: 89, h: 57 },
-  large: { w: 102, h: 64 },
-};
+export { LABEL_SIZES };
 
 export function resolveLabelSize(settings: Record<string, string>): { w: number; h: number } {
   const preset = LABEL_SIZES[settings.label_size] ?? LABEL_SIZES.standard;
@@ -18,43 +14,75 @@ export function resolveLabelSize(settings: Record<string, string>): { w: number;
   };
 }
 
-interface LabelAsset {
+export interface LabelAsset {
   assetTag: string;
   name: string;
   serial: string | null;
   model: { name: string };
   company: { name: string } | null;
+  location?: { name: string } | null;
 }
 
-/** One printable asset label sheet (QR + barcode), sized in millimetres. */
+/** One printable asset label sheet, rendered from a label template. */
 export default async function LabelSheet({
   asset,
+  template,
   settings,
-  w,
-  h,
 }: {
   asset: LabelAsset;
+  template: ResolvedLabelTemplate;
   settings: Record<string, string>;
-  w: number;
-  h: number;
 }) {
+  const { w, h } = template;
   const small = h <= 40;
   const qrSize = Math.max(16, h - 7); // mm, leaves room for padding
-  const qr = await qrSvg(asset.assetTag);
-  const barcode = barcodeSvg(asset.assetTag);
+  const qr = template.showQr ? await qrSvg(asset.assetTag) : null;
+  const barcode = template.showBarcode ? barcodeSvg(asset.assetTag) : null;
+  const companyName = asset.company?.name ?? settings.company_name ?? '';
+  const titleParts = renderLabelTitle(template.titleTemplate, {
+    COMPANY: companyName,
+    NAME: asset.name,
+    SERIAL: asset.serial ?? '',
+    MODEL: asset.model.name,
+    TAG: asset.assetTag,
+  });
+  const logoText = template.logoChoice === 'company' ? companyName : template.logoChoice === 'site' ? (settings.site_logo_text ?? '') : '';
+
+  const fieldValue = (key: string): string | null => {
+    switch (key) {
+      case 'name': return asset.name;
+      case 'model': return asset.model.name;
+      case 'serial': return asset.serial ? `Serial: ${asset.serial}` : null;
+      case 'tag': return asset.assetTag;
+      case 'company': return companyName || null;
+      case 'location': return asset.location?.name ?? null;
+      default: return null;
+    }
+  };
+
   return (
     <div
       className="label-sheet bg-white shadow-md print:shadow-none flex items-center"
       style={{ width: `${w}mm`, height: `${h}mm`, padding: '2.5mm', gap: '3mm', boxSizing: 'border-box' }}
     >
-      <div className="label-qr shrink-0" style={{ width: `${qrSize}mm`, height: `${qrSize}mm` }} dangerouslySetInnerHTML={{ __html: qr }} />
+      {qr && (
+        <div className="label-qr shrink-0" style={{ width: `${qrSize}mm`, height: `${qrSize}mm` }} dangerouslySetInnerHTML={{ __html: qr }} />
+      )}
       <div className="min-w-0">
-        {settings.label_show_company === '1' && <div className="text-[10px] text-gray-500 truncate">{asset.company?.name ?? settings.company_name}</div>}
-        {settings.label_show_name === '1' && <div className={`font-bold leading-tight ${small ? 'text-sm' : 'text-lg'}`}>{asset.name}</div>}
-        {settings.label_show_model === '1' && <div className={`${small ? 'text-[11px]' : 'text-sm'} text-gray-600`}>{asset.model.name}</div>}
-        {settings.label_show_serial === '1' && asset.serial && <div className={small ? 'text-[11px]' : 'text-sm'}>Serial: {asset.serial}</div>}
-        {settings.label_show_tag === '1' && (
-          <div className="label-barcode mt-1" style={{ maxWidth: `${w - qrSize - 12}mm` }} dangerouslySetInnerHTML={{ __html: barcode }} />
+        {logoText && <div className="text-[10px] font-semibold text-gray-500 truncate">{logoText}</div>}
+        {titleParts.some((p) => p.text) && (
+          <div className={`${small ? 'text-[11px]' : 'text-sm'} text-gray-600 truncate`}>
+            {titleParts.map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}
+          </div>
+        )}
+        {template.fields.map((key) => {
+          const v = fieldValue(key);
+          if (!v) return null;
+          if (key === 'name') return <div key={key} className={`font-bold leading-tight ${small ? 'text-sm' : 'text-lg'}`}>{v}</div>;
+          return <div key={key} className={`${small ? 'text-[11px]' : 'text-sm'} text-gray-600`}>{v}</div>;
+        })}
+        {barcode && (
+          <div className="label-barcode mt-1" style={{ maxWidth: `${w - (qr ? qrSize : 0) - 12}mm` }} dangerouslySetInnerHTML={{ __html: barcode }} />
         )}
       </div>
     </div>
