@@ -1,3 +1,20 @@
+# erpGEN — Snipe-IT Asset Management (Live Deployment)
+
+> **This repo is a live deployment of [Snipe-IT](https://github.com/grokability/snipe-it) v8.8.6** (AGPLv3, © Grokability, Inc.) — the full upstream source, deployed as **erpGEN Asset Management** by Md. Saiful Islam.
+
+| | |
+|---|---|
+| **Live app** | https://erpgen-production-48c07ceb.up.railway.app |
+| **Login** | username `admin` (change the default password after first login) |
+| **Hosting** | Railway — Docker build from this repo (`Dockerfile.railway`), auto-deploys on push to `main` |
+| **Database** | TiDB Cloud Starter (permanent, Tokyo region) — database `test`, TLS required |
+| **Browse tables** | TiDB Cloud console → cluster `erpgen-snipeit` → SQL Editor |
+| **Deployment docs** | [DEPLOYMENT.md](DEPLOYMENT.md) — env vars, TiDB patches, migration history |
+
+**What is tracked here vs upstream:** the stock Snipe-IT source, plus two TiDB compatibility patches in migrations, `Dockerfile.railway` + `docker/railway-entrypoint.sh`, `railway.json`, and this deployment header. Everything else is unmodified upstream code. Upstream's own README follows below.
+
+---
+
 ![snipe-it-by-grok](https://github.com/grokability/snipe-it/assets/197404/b515673b-c7c8-4d9a-80f5-9fa58829a602)
 
 [![Crowdin](https://d322cqt584bo4o.cloudfront.net/snipe-it/localized.svg)](https://crowdin.com/project/snipe-it) [![Docker Pulls](https://img.shields.io/docker/pulls/snipe/snipe-it.svg)](https://hub.docker.com/r/snipe/snipe-it/)  [![Tests in MySQL](https://github.com/grokability/snipe-it/actions/workflows/tests-mysql.yml/badge.svg)](https://github.com/grokability/snipe-it/actions/workflows/tests-mysql.yml) [![All Contributors](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgrokability%2Fsnipe-it%2Fdevelop%2F.all-contributorsrc&query=%24.contributors.length&label=all%20contributors&color=orange&style=flat-square)](CONTRIBUTORS.md) [![Discord](https://badgen.net/badge/icon/discord?icon=discord&label)](https://discord.gg/yZFtShAcKk) [![Repocharts](https://repocharts.com/badge/github/grokability/snipe-it.svg)](https://repocharts.com/repo/github/grokability/snipe-it/?ref=badge)

@@ -14,12 +14,22 @@ this copy is deployed; Snipe-IT's own `README.md` is unchanged.
   (`docker/railway-entrypoint.sh`) runs `php artisan migrate --force`,
   generates Passport keys if absent, caches config/routes/views, and serves
   on Railway's `$PORT`.
-- **Database:** TiDB Cloud Zero (MySQL-compatible, TLS required), database
-  `test`. **This is a temporary Zero instance: it expires 2027-01-06 unless
-  claimed.** Claim it into a TiDB Cloud account before then:
-  https://tidbcloud.com/tidbs/claim/l0aXr7gUSEagP8V2xL1GtLjEQH2kiKVz
-  After claiming (or moving to another MySQL/TiDB), update the `DB_*`
-  Railway variables — no code change is needed.
+- **Database:** TiDB Cloud **Starter** (MySQL-compatible, TLS required),
+  cluster `erpgen-snipeit` (AWS Tokyo, ap-northeast-1), database `test`.
+  This is a permanent cluster on the operator's TiDB Cloud account (free
+  Starter tier) — no expiry. Browse tables in the TiDB Cloud console →
+  cluster → **SQL Editor**.
+  - **History:** the app first ran on a temporary TiDB Cloud Zero instance
+    (us-west-2). Zero claiming was unavailable, so on 2026-12-07 the data
+    was migrated with MySQL 8.0 `mysqldump`/`mysql` (export exit 0, import
+    exit 0, verified 64/64 tables and 542/542 rows identical) and the
+    Railway `DB_HOST`/`DB_USERNAME`/`DB_PASSWORD` variables were switched
+    to this cluster. Note: `mysqldump --single-transaction` fails against
+    TiDB (`SAVEPOINT sp does not exist`); dump without it while writes are
+    paused. The old Zero instance remains as an untouched source copy
+    until it expires on 2027-01-06.
+  - To move again, update the `DB_*` Railway variables — no code change
+    is needed.
 - **Uploads caveat:** Railway's filesystem is ephemeral, so files uploaded to
   Snipe-IT (asset images, attachments) are lost on redeploy/restart unless a
   Railway volume is mounted at `public/uploads` + `storage/private_uploads`
@@ -38,7 +48,7 @@ Set these on the erpGEN service (values in Railway only — never commit them):
 | `APP_TRUSTED_PROXIES` | `*` (Snipe-IT's `config/trustedproxy.php` reads this; required so Railway's proxy yields https URLs) |
 | `APP_TIMEZONE` | `UTC` |
 | `DB_CONNECTION` | `mysql` |
-| `DB_HOST` | TiDB gateway host (`gateway03.us-west-2.prod.aws.tidbcloud.com`) |
+| `DB_HOST` | TiDB gateway host (`gateway01.ap-northeast-1.prod.aws.tidbcloud.com`) |
 | `DB_PORT` | `4000` |
 | `DB_DATABASE` | `test` |
 | `DB_USERNAME` | TiDB username (from the TiDB instance credentials) |
@@ -48,14 +58,17 @@ Set these on the erpGEN service (values in Railway only — never commit them):
 | `DB_SSL_CA_PATH` | `/etc/ssl/certs/ca-certificates.crt` |
 | `DB_SSL_VERIFY_SERVER` | `true` |
 | `MAIL_MAILER` | `log` (set real SMTP settings to send mail) |
-| `SESSION_DRIVER` | `file` (default) — `database` also works |
+| `SESSION_DRIVER` | `file` — **must be `file`** (Snipe-IT ships no sessions-table migration; `database` 500s every page). Same for `CACHE_DRIVER=file`, `QUEUE_CONNECTION=sync` |
 | `PHP_CLI_SERVER_WORKERS` | `4` (set in the image; optional override) |
 
 ## First run
 
-Migrations run automatically on container boot. Then open the site and
-complete Snipe-IT's `/setup` wizard once to create the first admin account
-and site settings (unless an admin was already created via the console).
+Migrations run automatically on container boot. The first admin was
+created via `php artisan snipeit:create-admin` (username `admin`, site name
+"erpGEN Asset Management") — **change its password after first login.**
+Sample/demo data can be (re)loaded any time with Snipe-IT's own seeders:
+`php artisan db:seed --force` (this truncates the entity tables first;
+take a database backup before running it against production data).
 
 ## TiDB compatibility notes
 
