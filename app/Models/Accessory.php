@@ -10,12 +10,12 @@ class Accessory extends Model
 {
     protected $fillable = [
         'name', 'category_id', 'manufacturer_id', 'supplier_id', 'location_id', 'company_id',
-        'model_number', 'order_number', 'qty', 'min_amt', 'purchase_date', 'purchase_cost', 'notes',
+        'model_number', 'order_number', 'qty', 'min_amt', 'purchase_date', 'purchase_cost', 'notes', 'image', 'requestable',
     ];
 
     protected function casts(): array
     {
-        return ['purchase_date' => 'date', 'purchase_cost' => 'decimal:2'];
+        return ['purchase_date' => 'date', 'purchase_cost' => 'decimal:2', 'requestable' => 'boolean'];
     }
 
     public function category(): BelongsTo

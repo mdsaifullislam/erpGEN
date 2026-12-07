@@ -12,7 +12,7 @@ class Maintenance extends Model
     public const TYPES = ['Maintenance', 'Repair', 'Upgrade', 'PAT Test', 'Software Support', 'Calibration', 'Inspection'];
 
     protected $fillable = [
-        'asset_id', 'type', 'title', 'supplier_id', 'start_date',
+        'asset_id', 'type', 'maintenance_type_id', 'title', 'supplier_id', 'start_date',
         'completion_date', 'cost', 'notes', 'user_id',
     ];
 
@@ -23,6 +23,11 @@ class Maintenance extends Model
             'completion_date' => 'date',
             'cost' => 'decimal:2',
         ];
+    }
+
+    public function maintenanceType(): BelongsTo
+    {
+        return $this->belongsTo(MaintenanceType::class);
     }
 
     public function asset(): BelongsTo

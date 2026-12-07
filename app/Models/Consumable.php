@@ -10,7 +10,7 @@ class Consumable extends Model
 {
     protected $fillable = [
         'name', 'category_id', 'manufacturer_id', 'location_id', 'company_id', 'model_number',
-        'item_no', 'order_number', 'qty', 'min_amt', 'purchase_date', 'purchase_cost', 'notes',
+        'item_no', 'order_number', 'qty', 'min_amt', 'purchase_date', 'purchase_cost', 'notes', 'image',
     ];
 
     protected function casts(): array

@@ -12,4 +12,10 @@
     @include('partials.input', ['name' => 'purchase_date', 'label' => 'Purchase Date', 'type' => 'date', 'value' => $accessory->purchase_date?->format('Y-m-d')])
     @include('partials.input', ['name' => 'purchase_cost', 'label' => 'Purchase Cost (each)', 'type' => 'number', 'step' => '0.01', 'min' => '0', 'value' => $accessory->purchase_cost])
     <div class="md:col-span-2">@include('partials.textarea', ['name' => 'notes', 'label' => 'Notes', 'value' => $accessory->notes])</div>
+    <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Image</label>
+        @if ($accessory->image)<img src="{{ asset('storage/'.$accessory->image) }}" class="h-16 rounded mb-2" alt="">@endif
+        <input type="file" name="image" accept="image/*" class="w-full text-sm">
+    </div>
+    <label class="flex items-center gap-2 text-sm self-end"><input type="checkbox" name="requestable" value="1" @checked(old('requestable', $accessory->requestable)) class="rounded border-gray-300"> Requestable</label>
 </div>

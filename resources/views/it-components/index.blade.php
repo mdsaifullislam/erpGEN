@@ -4,6 +4,7 @@
         <form method="GET" class="p-4 border-b flex gap-3">
             <input type="text" name="search" value="{{ request('search') }}" placeholder="Search components..." class="flex-1 rounded border-gray-300 text-sm">
             <button class="bg-[#3c8dbc] hover:bg-[#367fa9] text-white text-sm px-4 py-2 rounded">Search</button>
+            <a href="{{ route('components.export', request()->query()) }}" class="bg-white border text-sm px-4 py-2 rounded hover:bg-gray-50">Export CSV</a>
         </form>
         <div class="overflow-x-auto">
             <table class="min-w-full text-sm">

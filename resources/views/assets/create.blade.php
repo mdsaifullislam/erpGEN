@@ -1,7 +1,7 @@
 <x-app-layout>
     @include('partials.page-header', ['title' => 'Create Asset'])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('assets.store') }}">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('assets.store') }}">
             @csrf
             @include('assets._form')
             <div class="mt-6 flex gap-3">

@@ -12,4 +12,9 @@
     @include('partials.input', ['name' => 'purchase_date', 'label' => 'Purchase Date', 'type' => 'date', 'value' => $consumable->purchase_date?->format('Y-m-d')])
     @include('partials.input', ['name' => 'purchase_cost', 'label' => 'Purchase Cost (each)', 'type' => 'number', 'step' => '0.01', 'min' => '0', 'value' => $consumable->purchase_cost])
     <div class="md:col-span-2">@include('partials.textarea', ['name' => 'notes', 'label' => 'Notes', 'value' => $consumable->notes])</div>
+    <div class="md:col-span-2">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Image</label>
+        @if ($consumable->image)<img src="{{ asset('storage/'.$consumable->image) }}" class="h-16 rounded mb-2" alt="">@endif
+        <input type="file" name="image" accept="image/*" class="w-full text-sm">
+    </div>
 </div>

@@ -10,7 +10,12 @@ class AssetModel extends Model
 {
     protected $table = 'asset_models';
 
-    protected $fillable = ['name', 'model_number', 'category_id', 'manufacturer_id', 'depreciation_id', 'notes'];
+    protected $fillable = ['name', 'model_number', 'category_id', 'manufacturer_id', 'depreciation_id', 'fieldset_id', 'requestable', 'notes'];
+
+    protected function casts(): array
+    {
+        return ['requestable' => 'boolean'];
+    }
 
     public function category(): BelongsTo
     {
@@ -25,6 +30,11 @@ class AssetModel extends Model
     public function depreciation(): BelongsTo
     {
         return $this->belongsTo(Depreciation::class);
+    }
+
+    public function fieldset(): BelongsTo
+    {
+        return $this->belongsTo(Fieldset::class);
     }
 
     public function assets(): HasMany

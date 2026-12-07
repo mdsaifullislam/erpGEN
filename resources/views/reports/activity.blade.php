@@ -1,5 +1,5 @@
 <x-app-layout>
-    @include('partials.page-header', ['title' => 'Activity Report'])
+    @include('partials.page-header', ['title' => $title ?? 'Activity Report'])
     <div class="bg-white rounded shadow-sm">
         <form method="GET" class="p-4 border-b flex flex-wrap gap-3 items-end">
             <div>

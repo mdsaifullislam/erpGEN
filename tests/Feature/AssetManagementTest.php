@@ -74,9 +74,10 @@ class AssetManagementTest extends TestCase
         $this->assertNull($asset->assigned_to);
         $this->assertNotNull($asset->last_checkin);
 
-        // Delete
+        // Delete (soft delete — Snipe-IT style, restorable)
         $this->actingAs($admin)->delete(route('assets.destroy', $asset))->assertRedirect(route('assets.index'));
-        $this->assertDatabaseMissing('assets', ['id' => $asset->id]);
+        $this->assertSoftDeleted('assets', ['id' => $asset->id]);
+        $this->assertSame(25, Asset::count());
     }
 
     public function test_asset_tag_lookup(): void

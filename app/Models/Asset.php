@@ -6,14 +6,17 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Asset extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'name', 'asset_tag', 'serial', 'model_id', 'status_id', 'company_id', 'supplier_id',
         'location_id', 'purchase_date', 'purchase_cost', 'order_number', 'warranty_months',
         'assigned_type', 'assigned_to', 'checkout_counter', 'last_checkout', 'last_checkin',
-        'expected_checkin', 'next_audit_date', 'archived', 'notes', 'image',
+        'expected_checkin', 'next_audit_date', 'last_audit_date', 'requestable', 'archived', 'notes', 'image',
     ];
 
     protected function casts(): array
@@ -22,6 +25,8 @@ class Asset extends Model
             'purchase_date' => 'date',
             'expected_checkin' => 'date',
             'next_audit_date' => 'date',
+            'last_audit_date' => 'date',
+            'requestable' => 'boolean',
             'last_checkout' => 'datetime',
             'last_checkin' => 'datetime',
             'purchase_cost' => 'decimal:2',
@@ -103,6 +108,50 @@ class Asset extends Model
         return $this->hasMany(ActionLog::class, 'item_id')->where('item_type', 'asset');
     }
 
+    public function customFieldValues(): HasMany
+    {
+        return $this->hasMany(CustomFieldValue::class);
+    }
+
+    public function customFieldValue(CustomField $field): ?string
+    {
+        return $this->customFieldValues->firstWhere('custom_field_id', $field->id)?->value;
+    }
+
+    /** Custom fields that apply to this asset (via its model's fieldset, else all). */
+    public function applicableCustomFields()
+    {
+        if ($this->model?->fieldset_id) {
+            return CustomField::where('fieldset_id', $this->model->fieldset_id)->orderBy('name')->get();
+        }
+
+        return CustomField::orderBy('name')->get();
+    }
+
+    public function files(): HasMany
+    {
+        return $this->hasMany(AssetFile::class);
+    }
+
+    public function acceptances(): HasMany
+    {
+        return $this->hasMany(AssetAcceptance::class);
+    }
+
+    public function pendingAcceptance(): ?AssetAcceptance
+    {
+        return $this->acceptances()->where('status', 'pending')->latest()->first();
+    }
+
+    public function warrantyExpires(): ?\Illuminate\Support\Carbon
+    {
+        if (! $this->purchase_date || ! $this->warranty_months) {
+            return null;
+        }
+
+        return $this->purchase_date->copy()->addMonths($this->warranty_months);
+    }
+
     public function getAvailableForCheckoutAttribute(): bool
     {
         return $this->assigned_to === null
@@ -130,8 +179,13 @@ class Asset extends Model
 
     public static function nextAssetTag(): string
     {
-        $last = static::query()->max('id') ?? 0;
+        if (! \App\Support\Settings::bool('asset_tag_auto_increment', true)) {
+            return '';
+        }
+        $prefix = \App\Support\Settings::get('asset_tag_prefix', '') ?? '';
+        $zerofill = max(1, \App\Support\Settings::int('asset_tag_zerofill', 6));
+        $last = static::withTrashed()->max('id') ?? 0;
 
-        return str_pad((string) ($last + 1), 6, '0', STR_PAD_LEFT);
+        return $prefix.str_pad((string) ($last + 1), $zerofill, '0', STR_PAD_LEFT);
     }
 }

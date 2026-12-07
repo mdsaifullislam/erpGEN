@@ -12,6 +12,9 @@ use App\Models\Location;
 use App\Models\Manufacturer;
 use App\Models\StatusLabel;
 use App\Models\Supplier;
+use App\Models\CustomField;
+use App\Models\Fieldset;
+use App\Models\MaintenanceType;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,6 +47,8 @@ class SettingsController extends Controller
                     'manufacturer_id' => ['label' => 'Manufacturer', 'type' => 'select', 'source' => Manufacturer::class],
                     'category_id' => ['label' => 'Category', 'type' => 'select', 'source' => Category::class],
                     'depreciation_id' => ['label' => 'Depreciation', 'type' => 'select', 'source' => Depreciation::class],
+                    'fieldset_id' => ['label' => 'Custom Fieldset', 'type' => 'select', 'source' => Fieldset::class],
+                    'requestable' => ['label' => 'Requestable', 'type' => 'select', 'options' => [0 => 'No', 1 => 'Yes']],
                     'notes' => ['label' => 'Notes', 'type' => 'textarea'],
                 ],
             ],
@@ -52,6 +57,8 @@ class SettingsController extends Controller
                 'fields' => [
                     'name' => ['label' => 'Name', 'type' => 'text', 'required' => true],
                     'type' => ['label' => 'Type', 'type' => 'select', 'options' => ['asset' => 'Asset', 'license' => 'License', 'accessory' => 'Accessory', 'component' => 'Component', 'consumable' => 'Consumable'], 'required' => true],
+                    'require_acceptance' => ['label' => 'Require Acceptance', 'type' => 'select', 'options' => [0 => 'No', 1 => 'Yes']],
+                    'eula_text' => ['label' => 'EULA Text (shown on acceptance)', 'type' => 'textarea'],
                 ],
             ],
             'manufacturers' => [
@@ -100,6 +107,31 @@ class SettingsController extends Controller
                 'label' => 'Companies', 'model' => Company::class, 'item_type' => 'company',
                 'fields' => [
                     'name' => ['label' => 'Name', 'type' => 'text', 'required' => true],
+                ],
+            ],
+            'fieldsets' => [
+                'label' => 'Custom Fieldsets', 'model' => Fieldset::class, 'item_type' => 'fieldset',
+                'fields' => [
+                    'name' => ['label' => 'Name', 'type' => 'text', 'required' => true],
+                    'notes' => ['label' => 'Notes', 'type' => 'textarea'],
+                ],
+            ],
+            'custom-fields' => [
+                'label' => 'Custom Fields', 'model' => CustomField::class, 'item_type' => 'custom field',
+                'fields' => [
+                    'name' => ['label' => 'Name', 'type' => 'text', 'required' => true],
+                    'element' => ['label' => 'Element Type', 'type' => 'select', 'options' => CustomField::ELEMENTS, 'required' => true],
+                    'format' => ['label' => 'Format / Select Options (comma separated)', 'type' => 'text'],
+                    'help_text' => ['label' => 'Help Text', 'type' => 'text'],
+                    'fieldset_id' => ['label' => 'Fieldset', 'type' => 'select', 'source' => Fieldset::class],
+                    'encrypted' => ['label' => 'Encrypted', 'type' => 'select', 'options' => [0 => 'No', 1 => 'Yes']],
+                ],
+            ],
+            'maintenance-types' => [
+                'label' => 'Maintenance Types', 'model' => MaintenanceType::class, 'item_type' => 'maintenance type',
+                'fields' => [
+                    'name' => ['label' => 'Name', 'type' => 'text', 'required' => true],
+                    'color' => ['label' => 'Color', 'type' => 'color'],
                 ],
             ],
             'depreciations' => [

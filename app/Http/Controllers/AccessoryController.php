@@ -14,6 +14,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AccessoryController extends Controller
 {
@@ -27,6 +28,20 @@ class AccessoryController extends Controller
         return view('accessories.index', ['accessories' => $query->paginate(25)->withQueryString()]);
     }
 
+    public function export(Request $request): StreamedResponse
+    {
+        $query = Accessory::with(['category', 'manufacturer', 'location'])->withCount(['checkouts as checked_out_count' => fn ($q) => $q->whereNull('checked_in_at')])->latest();
+        if ($search = $request->input('search')) {
+            $query->where('name', 'like', "%{$search}%");
+        }
+        $rows = $query->get()->map(fn ($a) => [
+            $a->name, $a->category?->name, $a->manufacturer?->name, $a->location?->name, $a->model_number,
+            $a->qty, $a->checked_out_count, $a->remaining, $a->min_amt, $a->purchase_date?->format('Y-m-d'), $a->purchase_cost,
+        ]);
+
+        return \App\Support\CsvExport::download('accessories.csv', ['Name', 'Category', 'Manufacturer', 'Location', 'Model Number', 'Qty', 'Checked Out', 'Remaining', 'Min Qty', 'Purchase Date', 'Purchase Cost'], $rows);
+    }
+
     public function create(): View
     {
         return view('accessories.create', ['accessory' => new Accessory] + $this->formData());
@@ -34,7 +49,13 @@ class AccessoryController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $accessory = Accessory::create($this->validateAccessory($request));
+        $data = $this->validateAccessory($request);
+        unset($data['image']);
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image')->store('accessories/images', 'public');
+        }
+        $data['requestable'] = $request->boolean('requestable');
+        $accessory = Accessory::create($data);
         ActionLog::record('create', 'accessory', $accessory);
 
         return redirect()->route('accessories.show', $accessory)->with('success', 'Accessory created.');
@@ -57,7 +78,13 @@ class AccessoryController extends Controller
 
     public function update(Request $request, Accessory $accessory): RedirectResponse
     {
-        $accessory->update($this->validateAccessory($request));
+        $data = $this->validateAccessory($request);
+        unset($data['image']);
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image')->store('accessories/images', 'public');
+        }
+        $data['requestable'] = $request->boolean('requestable');
+        $accessory->update($data);
         ActionLog::record('update', 'accessory', $accessory);
 
         return redirect()->route('accessories.show', $accessory)->with('success', 'Accessory updated.');
@@ -117,6 +144,7 @@ class AccessoryController extends Controller
             'purchase_date' => ['nullable', 'date'],
             'purchase_cost' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
+            'image' => ['nullable', 'image', 'max:5120'],
         ]);
     }
 

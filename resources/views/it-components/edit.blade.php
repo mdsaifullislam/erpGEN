@@ -1,14 +1,14 @@
 <x-app-layout>
-    @include('partials.page-header', ['title' => 'Edit Component — '.$component->name])
+    @include('partials.page-header', ['title' => 'Edit Component — '.$item->name])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('components.update', $component) }}">
+        <form method="POST" action="{{ route('components.update', $item) }}">
             @csrf
             @method('PUT')
             @include('it-components._form')
             <div class="mt-6 flex gap-3 items-center">
                 <button class="bg-[#3c8dbc] hover:bg-[#367fa9] text-white px-5 py-2 rounded text-sm">Save Changes</button>
-                <a href="{{ route('components.show', $component) }}" class="px-3 py-2 text-sm text-gray-600 hover:underline">Cancel</a>
-                @include('partials.delete-form', ['action' => route('components.destroy', $component)])
+                <a href="{{ route('components.show', $item) }}" class="px-3 py-2 text-sm text-gray-600 hover:underline">Cancel</a>
+                @include('partials.delete-form', ['action' => route('components.destroy', $item)])
             </div>
         </form>
     </div>

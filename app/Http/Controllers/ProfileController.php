@@ -37,7 +37,8 @@ class ProfileController extends Controller
 
         $user = $request->user();
         Auth::logout();
-        $user->delete();
+        // Deleting your own account is permanent (unlike admin-side soft deletes).
+        $user->forceDelete();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 

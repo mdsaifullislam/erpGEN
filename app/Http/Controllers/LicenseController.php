@@ -14,6 +14,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LicenseController extends Controller
 {
@@ -26,6 +27,21 @@ class LicenseController extends Controller
         $licenses = $query->paginate(25)->withQueryString();
 
         return view('licenses.index', compact('licenses'));
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $query = License::with(['manufacturer', 'category', 'licenseSeats'])->latest();
+        if ($search = $request->input('search')) {
+            $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('product_key', 'like', "%{$search}%"));
+        }
+        $rows = $query->get()->map(fn ($l) => [
+            $l->name, $l->product_key, $l->seats, $l->used_seats, $l->available_seats,
+            $l->manufacturer?->name, $l->category?->name, $l->purchase_date?->format('Y-m-d'),
+            $l->purchase_cost, $l->expiration_date?->format('Y-m-d'), $l->licensed_to_name, $l->licensed_to_email,
+        ]);
+
+        return \App\Support\CsvExport::download('licenses.csv', ['Name', 'Product Key', 'Seats', 'Used Seats', 'Available Seats', 'Manufacturer', 'Category', 'Purchase Date', 'Purchase Cost', 'Expiration Date', 'Licensed To', 'Licensed To Email'], $rows);
     }
 
     public function create(): View

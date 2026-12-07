@@ -21,8 +21,8 @@ class AppServiceProvider extends ServiceProvider
             }
         });
 
-        Gate::define('manage-assets', fn ($user) => $user->isAdmin());
-        Gate::define('manage-settings', fn ($user) => $user->isAdmin());
-        Gate::define('manage-people', fn ($user) => $user->isAdmin());
+        Gate::define('manage-assets', fn ($user) => $user->isAdmin() || $user->hasPermission('assets.edit'));
+        Gate::define('manage-settings', fn ($user) => $user->isAdmin() || $user->hasPermission('admin'));
+        Gate::define('manage-people', fn ($user) => $user->isAdmin() || $user->hasPermission('people.edit'));
     }
 }

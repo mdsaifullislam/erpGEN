@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ComponentController extends Controller
 {
@@ -25,9 +26,23 @@ class ComponentController extends Controller
         return view('it-components.index', ['components' => $query->paginate(25)->withQueryString()]);
     }
 
+    public function export(Request $request): StreamedResponse
+    {
+        $query = Component::with(['category', 'location'])->latest();
+        if ($search = $request->input('search')) {
+            $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('serial', 'like', "%{$search}%"));
+        }
+        $rows = $query->get()->map(fn ($c) => [
+            $c->name, $c->serial, $c->category?->name, $c->location?->name, $c->qty,
+            $c->assigned_qty, $c->remaining, $c->min_amt, $c->purchase_cost, $c->purchase_date?->format('Y-m-d'), $c->order_number,
+        ]);
+
+        return \App\Support\CsvExport::download('components.csv', ['Name', 'Serial', 'Category', 'Location', 'Qty', 'Assigned', 'Remaining', 'Min Qty', 'Purchase Cost', 'Purchase Date', 'Order Number'], $rows);
+    }
+
     public function create(): View
     {
-        return view('it-components.create', ['component' => new Component] + $this->formData());
+        return view('it-components.create', ['component' => new Component, 'item' => new Component] + $this->formData());
     }
 
     public function store(Request $request): RedirectResponse
@@ -44,13 +59,14 @@ class ComponentController extends Controller
 
         return view('it-components.show', [
             'component' => $component,
+            'item' => $component,
             'assets' => Asset::orderBy('asset_tag')->get(),
         ]);
     }
 
     public function edit(Component $component): View
     {
-        return view('it-components.edit', ['component' => $component] + $this->formData());
+        return view('it-components.edit', ['component' => $component, 'item' => $component] + $this->formData());
     }
 
     public function update(Request $request, Component $component): RedirectResponse

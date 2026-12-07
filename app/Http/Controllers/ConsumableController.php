@@ -13,6 +13,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConsumableController extends Controller
 {
@@ -26,6 +27,20 @@ class ConsumableController extends Controller
         return view('consumables.index', ['consumables' => $query->paginate(25)->withQueryString()]);
     }
 
+    public function export(Request $request): StreamedResponse
+    {
+        $query = Consumable::with(['category', 'manufacturer', 'location'])->latest();
+        if ($search = $request->input('search')) {
+            $query->where('name', 'like', "%{$search}%");
+        }
+        $rows = $query->get()->map(fn ($c) => [
+            $c->name, $c->category?->name, $c->manufacturer?->name, $c->location?->name, $c->model_number,
+            $c->item_no, $c->qty, $c->min_amt, $c->purchase_date?->format('Y-m-d'), $c->purchase_cost,
+        ]);
+
+        return \App\Support\CsvExport::download('consumables.csv', ['Name', 'Category', 'Manufacturer', 'Location', 'Model Number', 'Item No', 'Qty', 'Min Qty', 'Purchase Date', 'Purchase Cost'], $rows);
+    }
+
     public function create(): View
     {
         return view('consumables.create', ['consumable' => new Consumable] + $this->formData());
@@ -33,7 +48,12 @@ class ConsumableController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $consumable = Consumable::create($this->validateConsumable($request));
+        $data = $this->validateConsumable($request);
+        unset($data['image']);
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image')->store('consumables/images', 'public');
+        }
+        $consumable = Consumable::create($data);
         ActionLog::record('create', 'consumable', $consumable);
 
         return redirect()->route('consumables.show', $consumable)->with('success', 'Consumable created.');
@@ -56,7 +76,12 @@ class ConsumableController extends Controller
 
     public function update(Request $request, Consumable $consumable): RedirectResponse
     {
-        $consumable->update($this->validateConsumable($request));
+        $data = $this->validateConsumable($request);
+        unset($data['image']);
+        if ($request->hasFile('image')) {
+            $data['image'] = $request->file('image')->store('consumables/images', 'public');
+        }
+        $consumable->update($data);
         ActionLog::record('update', 'consumable', $consumable);
 
         return redirect()->route('consumables.show', $consumable)->with('success', 'Consumable updated.');
@@ -108,6 +133,7 @@ class ConsumableController extends Controller
             'purchase_date' => ['nullable', 'date'],
             'purchase_cost' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
+            'image' => ['nullable', 'image', 'max:5120'],
         ]);
     }
 

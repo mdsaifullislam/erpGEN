@@ -9,6 +9,7 @@
 
     <div class="grid lg:grid-cols-3 gap-6">
         <div class="bg-white rounded shadow-sm p-6 h-fit">
+            @if ($consumable->image)<img src="{{ asset('storage/'.$consumable->image) }}" class="max-h-40 rounded mb-4" alt="">@endif
             <dl class="space-y-3 text-sm">
                 <div><dt class="text-gray-500">Item No</dt><dd class="font-medium">{{ $consumable->item_no ?? '—' }}</dd></div>
                 <div><dt class="text-gray-500">Category</dt><dd class="font-medium">{{ $consumable->category?->name ?? '—' }}</dd></div>

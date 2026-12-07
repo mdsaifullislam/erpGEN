@@ -1,7 +1,7 @@
 <x-app-layout>
     @include('partials.page-header', ['title' => 'Edit Accessory — '.$accessory->name])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('accessories.update', $accessory) }}">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('accessories.update', $accessory) }}">
             @csrf
             @method('PUT')
             @include('accessories._form')

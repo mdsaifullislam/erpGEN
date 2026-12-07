@@ -4,6 +4,12 @@ namespace Database\Seeders;
 
 use App\Models\Accessory;
 use App\Models\ActionLog;
+use App\Models\AppSetting;
+use App\Models\CustomField;
+use App\Models\Fieldset;
+use App\Models\Group;
+use App\Models\Kit;
+use App\Models\MaintenanceType;
 use App\Models\Asset;
 use App\Models\AssetModel;
 use App\Models\Category;
@@ -335,6 +341,92 @@ class DatabaseSeeder extends Seeder
                 $log = ActionLog::record($action, $type, $item, $target, $targetType);
                 $log->update(['user_id' => $admin->id, 'created_at' => $when, 'updated_at' => $when]);
             }
+        }
+
+        // ---------- App settings defaults ----------
+        foreach (\App\Support\Settings::defaults() as $key => $value) {
+            AppSetting::firstOrCreate(['key' => $key], ['value' => $value]);
+        }
+
+        // ---------- Permission groups ----------
+        $adminsGroup = Group::firstOrCreate(['name' => 'Administrators'], ['permissions' => ['*']]);
+        $adminsGroup->users()->syncWithoutDetaching([$admin->id, $jane->id]);
+        Group::firstOrCreate(['name' => 'Asset Managers'], ['permissions' => [
+            'assets.view', 'assets.create', 'assets.edit', 'assets.checkout',
+            'licenses.view', 'licenses.checkout', 'accessories.view', 'accessories.checkout',
+            'components.view', 'consumables.view', 'consumables.checkout', 'people.view',
+            'kits.view', 'kits.checkout',
+        ]]);
+        Group::firstOrCreate(['name' => 'Employees'], ['permissions' => []]);
+
+        // ---------- Custom fieldset + fields ----------
+        $fieldset = Fieldset::firstOrCreate(['name' => 'Computer Details'], ['notes' => 'Hardware details for computers']);
+        $osField = CustomField::firstOrCreate(['name' => 'Operating System', 'fieldset_id' => $fieldset->id], [
+            'element' => 'text', 'help_text' => 'e.g. Windows 11 Pro, macOS Sonoma',
+        ]);
+        $cpuField = CustomField::firstOrCreate(['name' => 'CPU', 'fieldset_id' => $fieldset->id], ['element' => 'text']);
+        $ramField = CustomField::firstOrCreate(['name' => 'RAM Size', 'fieldset_id' => $fieldset->id], [
+            'element' => 'select', 'format' => '8 GB,16 GB,32 GB,64 GB',
+        ]);
+        foreach (['MacBook Pro 14"', 'MacBook Air 13"', 'Latitude 5540', 'ThinkPad T14', 'OptiPlex 7010', 'EliteDesk 800 G9'] as $modelName) {
+            $models[$modelName]->update(['fieldset_id' => $fieldset->id]);
+        }
+        $osValues = ['MacBook Pro 14"' => 'macOS Sonoma', 'MacBook Air 13"' => 'macOS Ventura', 'Latitude 5540' => 'Windows 11 Pro', 'ThinkPad T14' => 'Windows 11 Pro', 'OptiPlex 7010' => 'Windows 11 Pro', 'EliteDesk 800 G9' => 'Windows 10 Pro'];
+        foreach ($assets as $asset) {
+            $modelName = $asset->model?->name;
+            if ($modelName && isset($osValues[$modelName])) {
+                $asset->customFieldValues()->updateOrCreate(['custom_field_id' => $osField->id], ['value' => $osValues[$modelName]]);
+                $asset->customFieldValues()->updateOrCreate(['custom_field_id' => $ramField->id], ['value' => '16 GB']);
+            }
+        }
+
+        // ---------- Acceptance: Laptops require acceptance ----------
+        $cats['asset']['Laptops']->update([
+            'require_acceptance' => true,
+            'eula_text' => "I acknowledge receipt of this laptop and agree to:\n- Use it for work purposes and keep it secure\n- Report loss or damage immediately\n- Return it when requested or when leaving the company",
+        ]);
+
+        // ---------- Requestable items ----------
+        $models['MacBook Air 13"']->update(['requestable' => true]);
+        $models['iPhone 15']->update(['requestable' => true]);
+        $accessories['Wireless Mouse']->update(['requestable' => true]);
+        $accessories['Noise-Cancelling Headset']->update(['requestable' => true]);
+
+        // ---------- Audit dates on a few assets ----------
+        $assets[0]->update(['last_audit_date' => now()->subMonths(11), 'next_audit_date' => now()->addDays(12)]);
+        $assets[7]->update(['last_audit_date' => now()->subMonths(13), 'next_audit_date' => now()->subDays(3)]);
+        $assets[22]->update(['next_audit_date' => now()->addDays(25)]);
+
+        // ---------- Maintenance types link ----------
+        foreach (Maintenance::all() as $m) {
+            if (! $m->maintenance_type_id) {
+                $m->update(['maintenance_type_id' => MaintenanceType::firstOrCreate(['name' => $m->type])->id]);
+            }
+        }
+
+        // ---------- Predefined kits ----------
+        $starterKit = Kit::firstOrCreate(['name' => 'New Employee Starter Kit'], [
+            'category_id' => $cats['asset']['Laptops']->id,
+            'notes' => 'Laptop + Office 365 seat + mouse for new joiners.',
+        ]);
+        if ($starterKit->items()->count() === 0) {
+            $starterKit->items()->createMany([
+                ['item_type' => 'model', 'item_id' => $models['MacBook Air 13"']->id, 'qty' => 1],
+                ['item_type' => 'license', 'item_id' => License::where('name', 'Microsoft Office 365')->value('id'), 'qty' => 1],
+                ['item_type' => 'accessory', 'item_id' => $accessories['Wireless Mouse']->id, 'qty' => 1],
+            ]);
+        }
+        $deskKit = Kit::firstOrCreate(['name' => 'Office Desk Kit'], [
+            'category_id' => $cats['asset']['Desktops']->id,
+            'notes' => 'Desktop + monitor peripherals for a new desk.',
+        ]);
+        if ($deskKit->items()->count() === 0) {
+            $deskKit->items()->createMany([
+                ['item_type' => 'model', 'item_id' => $models['OptiPlex 7010']->id, 'qty' => 1],
+                ['item_type' => 'accessory', 'item_id' => $accessories['Mechanical Keyboard']->id, 'qty' => 1],
+                ['item_type' => 'accessory', 'item_id' => $accessories['Wireless Mouse']->id, 'qty' => 1],
+                ['item_type' => 'consumable', 'item_id' => Consumable::where('name', 'Screen Cleaning Kit')->value('id'), 'qty' => 1],
+            ]);
         }
     }
 }

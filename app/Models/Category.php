@@ -7,7 +7,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Category extends Model
 {
-    protected $fillable = ['name', 'type'];
+    protected $fillable = ['name', 'type', 'require_acceptance', 'eula_text'];
+
+    protected function casts(): array
+    {
+        return ['require_acceptance' => 'boolean'];
+    }
 
     public const TYPES = ['asset', 'license', 'accessory', 'component', 'consumable'];
 

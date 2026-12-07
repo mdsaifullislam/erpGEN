@@ -16,7 +16,7 @@
                 <div x-show="type==='user'">
                     <label class="block text-sm font-medium text-gray-700 mb-1">User</label>
                     <select name="assigned_to" x-bind:disabled="type!=='user'" class="w-full rounded border-gray-300 text-sm">
-                        @foreach ($users as $u)<option value="{{ $u->id }}">{{ $u->name }} ({{ $u->email }})</option>@endforeach
+                        @foreach ($users as $u)<option value="{{ $u->id }}" @selected((string) ($preselectUser ?? '') === (string) $u->id)>{{ $u->name }} ({{ $u->email }})</option>@endforeach
                     </select>
                 </div>
                 <div x-show="type==='location'" x-cloak>

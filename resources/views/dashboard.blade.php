@@ -87,6 +87,40 @@
                 </div>
             </div>
 
+            {{-- Alerts summary --}}
+            <div class="bg-white rounded shadow-sm p-4">
+                <h2 class="font-semibold mb-3">Expired / Low / Out Of Stock / Due for Audit</h2>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center text-sm">
+                    <a href="{{ route('licenses.index') }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-red-600">{{ $alerts['expired_licenses'] }}</div>Expired Licenses</a>
+                    <a href="{{ route('licenses.index') }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-yellow-600">{{ $alerts['expiring_licenses'] }}</div>Licenses Expiring in 30 Days</a>
+                    <div class="border rounded p-3"><div class="text-2xl font-bold text-yellow-600">{{ $alerts['low_accessories'] + $alerts['low_consumables'] + $alerts['low_components'] }}</div>Low Stock Items</div>
+                    <div class="border rounded p-3"><div class="text-2xl font-bold text-red-600">{{ $alerts['out_of_stock'] }}</div>Out Of Stock</div>
+                    <a href="{{ route('assets.index', ['audit_due' => 1]) }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-purple-600">{{ $alerts['audits_due'] }}</div>Due for Audit (30 days)</div>
+                    <a href="{{ route('calendar') }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-[#3c8dbc]">→</div>View Calendar</a>
+                </div>
+                @if ($upcomingAudits->count())
+                    <h3 class="font-semibold mt-4 mb-2 text-sm">Upcoming Audit Due</h3>
+                    <ul class="divide-y text-sm">
+                        @foreach ($upcomingAudits as $asset)
+                            <li class="py-2 flex justify-between"><a class="text-[#3c8dbc] hover:underline" href="{{ route('assets.show', $asset) }}">{{ $asset->asset_tag }} — {{ $asset->name }}</a><span class="text-gray-500">{{ $asset->next_audit_date?->format('M d, Y') }}</span></li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+
+            {{-- Asset acquisition by month --}}
+            <div class="bg-white rounded shadow-sm p-4">
+                <h2 class="font-semibold mb-3">Asset Acquisition by Month <span class="text-gray-400 text-xs font-normal">(count & purchase cost)</span></h2>
+                @forelse ($acquisition as $row)
+                    <div class="mb-2 text-sm">
+                        <div class="flex justify-between"><span>{{ $row['label'] }}</span><span class="font-semibold">{{ $row['count'] }} assets · ${{ number_format($row['cost'], 2) }}</span></div>
+                        <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#00a65a] rounded" style="width: {{ round($row['count'] / $maxAcquisition * 100) }}%"></div></div>
+                    </div>
+                @empty
+                    <p class="text-gray-400 text-sm">No purchase data.</p>
+                @endforelse
+            </div>
+
             {{-- Breakdowns --}}
             <div class="grid md:grid-cols-2 gap-6">
                 <div class="bg-white rounded shadow-sm p-4">
@@ -108,6 +142,39 @@
                             <div class="h-2 bg-gray-200 rounded"><div class="h-2 rounded" style="width: {{ round($row['count'] / $maxStatus * 100) }}%; background-color: {{ $row['color'] }}"></div></div>
                         </div>
                     @endforeach
+                </div>
+                <div class="bg-white rounded shadow-sm p-4">
+                    <h2 class="font-semibold mb-3">Assets by Company</h2>
+                    @forelse ($assetsByCompany as $row)
+                        <div class="mb-2 text-sm">
+                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
+                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#f39c12] rounded" style="width: {{ round($row['count'] / $maxCompany * 100) }}%"></div></div>
+                        </div>
+                    @empty
+                        <p class="text-gray-400 text-sm">No data.</p>
+                    @endforelse
+                </div>
+                <div class="bg-white rounded shadow-sm p-4">
+                    <h2 class="font-semibold mb-3">Assets by Location</h2>
+                    @forelse ($assetsByLocation as $row)
+                        <div class="mb-2 text-sm">
+                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
+                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#605ca8] rounded" style="width: {{ round($row['count'] / $maxLocation * 100) }}%"></div></div>
+                        </div>
+                    @empty
+                        <p class="text-gray-400 text-sm">No data.</p>
+                    @endforelse
+                </div>
+                <div class="bg-white rounded shadow-sm p-4">
+                    <h2 class="font-semibold mb-3">Assets by Department <span class="text-gray-400 text-xs font-normal">(deployed to users)</span></h2>
+                    @forelse ($assetsByDepartment as $row)
+                        <div class="mb-2 text-sm">
+                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
+                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#39cccc] rounded" style="width: {{ round($row['count'] / $maxDepartment * 100) }}%"></div></div>
+                        </div>
+                    @empty
+                        <p class="text-gray-400 text-sm">No deployed assets.</p>
+                    @endforelse
                 </div>
             </div>
         </div>

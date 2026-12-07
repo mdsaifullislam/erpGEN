@@ -1,7 +1,7 @@
 <x-app-layout>
     @include('partials.page-header', ['title' => 'Edit Asset — '.$asset->asset_tag])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('assets.update', $asset) }}">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('assets.update', $asset) }}">
             @csrf
             @method('PUT')
             @include('assets._form')

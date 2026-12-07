@@ -1,7 +1,7 @@
 <x-app-layout>
     @include('partials.page-header', ['title' => 'Edit User — '.$person->name])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('people.update', $person) }}">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('people.update', $person) }}">
             @csrf
             @method('PUT')
             @include('people._form')

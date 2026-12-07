@@ -15,4 +15,37 @@
     <div class="md:col-span-2">
         @include('partials.textarea', ['name' => 'notes', 'label' => 'Notes', 'value' => $asset->notes])
     </div>
+    <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Asset Image</label>
+        @if ($asset->image)<img src="{{ asset('storage/'.$asset->image) }}" class="h-16 rounded mb-2" alt="">@endif
+        <input type="file" name="image" accept="image/*" class="w-full text-sm">
+    </div>
+    <label class="flex items-center gap-2 text-sm self-end"><input type="checkbox" name="requestable" value="1" @checked(old('requestable', $asset->requestable)) class="rounded border-gray-300"> Requestable (users can request this asset)</label>
 </div>
+
+@if (isset($customFields) && $customFields->count())
+    <h3 class="font-semibold text-gray-700 mt-6 mb-3">Custom Fields</h3>
+    <div class="grid md:grid-cols-2 gap-4">
+        @foreach ($customFields as $field)
+            @php $cfValue = $asset->exists ? $asset->customFieldValue($field) : null; @endphp
+            <div @if($field->element === 'textarea') class="md:col-span-2" @endif>
+                <label class="block text-sm font-medium text-gray-700 mb-1">{{ $field->name }} @if($field->fieldset)<span class="text-gray-400 text-xs">({{ $field->fieldset->name }})</span>@endif</label>
+                @if ($field->element === 'select')
+                    <select name="custom_fields[{{ $field->id }}]" class="w-full rounded border-gray-300 shadow-sm text-sm">
+                        <option value="">— Select —</option>
+                        @foreach ($field->options() as $opt)<option value="{{ $opt }}" @selected($cfValue === $opt)>{{ $opt }}</option>@endforeach
+                    </select>
+                @elseif ($field->element === 'textarea')
+                    <textarea name="custom_fields[{{ $field->id }}]" rows="3" class="w-full rounded border-gray-300 shadow-sm text-sm">{{ old('custom_fields.'.$field->id, $cfValue) }}</textarea>
+                @elseif ($field->element === 'checkbox')
+                    <input type="checkbox" name="custom_fields[{{ $field->id }}]" value="1" @checked($cfValue) class="rounded border-gray-300">
+                @elseif ($field->element === 'date')
+                    <input type="date" name="custom_fields[{{ $field->id }}]" value="{{ old('custom_fields.'.$field->id, $cfValue) }}" class="w-full rounded border-gray-300 shadow-sm text-sm">
+                @else
+                    <input type="text" name="custom_fields[{{ $field->id }}]" value="{{ old('custom_fields.'.$field->id, $cfValue) }}" class="w-full rounded border-gray-300 shadow-sm text-sm">
+                @endif
+                @if ($field->help_text)<p class="text-xs text-gray-400 mt-1">{{ $field->help_text }}</p>@endif
+            </div>
+        @endforeach
+    </div>
+@endif

@@ -1,6 +1,6 @@
 <x-app-layout>
     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h1 class="text-2xl font-semibold text-gray-800">{{ $person->name }}</h1>
+        <h1 class="text-2xl font-semibold text-gray-800 flex items-center gap-3">@if($person->avatar)<img src="{{ asset('storage/'.$person->avatar) }}" class="h-10 w-10 rounded-full object-cover" alt="">@endif{{ $person->name }}</h1>
         <div class="flex gap-2 items-center">
             <a href="{{ route('people.edit', $person) }}" class="bg-white border text-sm px-4 py-2 rounded hover:bg-gray-50">Edit</a>
             @include('partials.delete-form', ['action' => route('people.destroy', $person)])
@@ -16,6 +16,7 @@
                 <div><dt class="text-gray-500">Employee No.</dt><dd class="font-medium">{{ $person->employee_num ?? '—' }}</dd></div>
                 <div><dt class="text-gray-500">Phone</dt><dd class="font-medium">{{ $person->phone ?? '—' }}</dd></div>
                 <div><dt class="text-gray-500">Role</dt><dd class="font-medium">{{ $person->role?->name ?? '—' }}</dd></div>
+                <div><dt class="text-gray-500">Permission Groups</dt><dd class="font-medium">{{ $person->groups->pluck('name')->implode(', ') ?: '—' }}</dd></div>
                 <div><dt class="text-gray-500">Department</dt><dd class="font-medium">{{ $person->department?->name ?? '—' }}</dd></div>
                 <div><dt class="text-gray-500">Location</dt><dd class="font-medium">{{ $person->location?->name ?? '—' }}</dd></div>
                 <div><dt class="text-gray-500">Company</dt><dd class="font-medium">{{ $person->company?->name ?? '—' }}</dd></div>

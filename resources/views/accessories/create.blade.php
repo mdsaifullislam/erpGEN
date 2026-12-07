@@ -1,7 +1,7 @@
 <x-app-layout>
     @include('partials.page-header', ['title' => 'Create Accessory'])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('accessories.store') }}">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('accessories.store') }}">
             @csrf
             @include('accessories._form')
             <div class="mt-6 flex gap-3">

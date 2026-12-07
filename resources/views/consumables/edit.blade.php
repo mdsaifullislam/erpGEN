@@ -1,7 +1,7 @@
 <x-app-layout>
     @include('partials.page-header', ['title' => 'Edit Consumable — '.$consumable->name])
     <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
-        <form method="POST" action="{{ route('consumables.update', $consumable) }}">
+        <form method="POST" enctype="multipart/form-data" action="{{ route('consumables.update', $consumable) }}">
             @csrf
             @method('PUT')
             @include('consumables._form')
