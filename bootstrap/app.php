@@ -14,6 +14,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Behind Railway's proxy: trust X-Forwarded-* so generated URLs use https.
+        $middleware->trustProxies(at: '*');
         $middleware->alias([
             'role' => CheckRole::class,
         ]);
