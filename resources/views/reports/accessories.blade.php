@@ -1,25 +1,54 @@
-<x-app-layout>
-    @include('partials.page-header', ['title' => 'Accessory Report'])
-    <div class="bg-white rounded shadow-sm">
-        <table class="min-w-full text-sm">
-            <thead class="bg-gray-50 text-left text-gray-500 uppercase text-xs">
-                <tr><th class="px-4 py-3">Accessory</th><th class="px-4 py-3">Category</th><th class="px-4 py-3">Total Qty</th><th class="px-4 py-3">Checked Out</th><th class="px-4 py-3">Remaining</th><th class="px-4 py-3">Total Checkouts</th><th class="px-4 py-3">Currently With</th></tr>
-            </thead>
-            <tbody class="divide-y">
-                @forelse ($accessories as $accessory)
-                    <tr>
-                        <td class="px-4 py-2 font-medium"><a class="text-[#3c8dbc] hover:underline" href="{{ route('accessories.show', $accessory) }}">{{ $accessory->name }}</a></td>
-                        <td class="px-4 py-2">{{ $accessory->category?->name ?? '—' }}</td>
-                        <td class="px-4 py-2">{{ $accessory->qty }}</td>
-                        <td class="px-4 py-2">{{ $accessory->active_checkouts }}</td>
-                        <td class="px-4 py-2">{{ $accessory->remaining }}</td>
-                        <td class="px-4 py-2">{{ $accessory->total_checkouts }}</td>
-                        <td class="px-4 py-2">{{ $accessory->checkouts->whereNull('checked_in_at')->map(fn ($c) => $c->user?->name)->filter()->implode(', ') ?: '—' }}</td>
-                    </tr>
-                @empty
-                    <tr><td colspan="7" class="px-4 py-8 text-center text-gray-400">No accessories yet.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-</x-app-layout>
+@extends('layouts/default')
+
+{{-- Page title --}}
+@section('title')
+    {{ trans('general.accessory_report') }}
+    @parent
+@stop
+
+
+{{-- Page content --}}
+@section('content')
+    <div class="row">
+        <div class="col-md-12">
+            <div class="box box-default">
+                <div class="box-body">
+                        <table
+                                data-cookie-id-table="accessoriesReport"
+                                data-id-table="accessoriesReport"
+                                data-side-pagination="server"
+                                data-sort-order="asc"
+                                id="accessoriesReport"
+                                data-advanced-search="false"
+                                class="table table-striped snipe-table"
+                                data-url="{{ route('api.accessories.index') }}"
+                                data-export-options='{
+                        "fileName": "accessory-report-{{ date('Y-m-d') }}",
+                        "ignoreColumn": ["actions","image","change","checkbox","checkincheckout","icon"]
+                        }'>
+
+                            <thead>
+                            <tr>
+                                <th scope="col" class="col-sm-1" data-field="company.name">{{ trans('admin/companies/table.title') }}</th>
+                                <th scope="col" class="col-sm-1" data-field="name">{{ trans('admin/accessories/table.title') }}</th>
+                                <th scope="col" class="col-sm-1" data-field="model_number">{{ trans('general.model_no') }}</th>
+                                <th scope="col" class="col-sm-1" data-field="qty">{{ trans('admin/accessories/general.total') }}</th>
+                                <th scope="col" class="col-sm-1" data-field="remaining_qty">{{ trans('admin/accessories/general.remaining') }}</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            </tbody>
+                        </table>
+                </div>
+            </div>
+        </div>
+
+
+        @stop
+
+        @section('moar_scripts')
+            @include ('partials.bootstrap-table')
+
+        @stop
+
+

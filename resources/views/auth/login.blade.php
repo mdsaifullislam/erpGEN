@@ -1,47 +1,134 @@
-<x-guest-layout>
-    <!-- Session Status -->
-    <x-auth-session-status class="mb-4" :status="session('status')" />
+@extends('layouts/basic')
 
-    <form method="POST" action="{{ route('login') }}">
-        @csrf
 
-        <!-- Email Address -->
-        <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
-        </div>
+{{-- Page content --}}
+@section('content')
 
-        <!-- Password -->
-        <div class="mt-4">
-            <x-input-label for="password" :value="__('Password')" />
+    <form role="form" action="{{ url('/login') }}" method="POST" autocomplete="{{ (config('auth.login_autocomplete') === true) ? 'on' : 'off'  }}">
+        <input type="hidden" name="_token" value="{{ csrf_token() }}" />
 
-            <x-text-input id="password" class="block mt-1 w-full"
-                            type="password"
-                            name="password"
-                            required autocomplete="current-password" />
 
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
-        </div>
+        <!-- this is a hack to prevent Chrome from trying to autocomplete fields -->
+        <input type="text" name="prevent_autofill" id="prevent_autofill" value="" style="display:none;" aria-hidden="true">
+        <input type="password" name="password_fake" id="password_fake" value="" style="display:none;" aria-hidden="true">
 
-        <!-- Remember Me -->
-        <div class="block mt-4">
-            <label for="remember_me" class="inline-flex items-center">
-                <input id="remember_me" type="checkbox" class="rounded border-gray-300 text-indigo-600 shadow-sm focus:ring-indigo-500" name="remember">
-                <span class="ms-2 text-sm text-gray-600">{{ __('Remember me') }}</span>
-            </label>
-        </div>
+        <div class="container">
+            <div class="row">
 
-        <div class="flex items-center justify-end mt-4">
-            @if (Route::has('password.request'))
-                <a class="underline text-sm text-gray-600 hover:text-gray-900 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500" href="{{ route('password.request') }}">
-                    {{ __('Forgot your password?') }}
-                </a>
-            @endif
+                <div class="col-md-4 col-md-offset-4">
 
-            <x-primary-button class="ms-3">
-                {{ __('Log in') }}
-            </x-primary-button>
-        </div>
+                    @if (($snipeSettings->google_login=='1') && ($snipeSettings->google_client_id!='') && ($snipeSettings->google_client_secret!=''))
+
+                        <br><br>
+                        <a href="{{ route('google.redirect')  }}" class="btn btn-block btn-social btn-google btn-lg">
+                            <i class="fa-brands fa-google"></i>
+                            {{ trans('auth/general.google_login') }}
+                        </a>
+
+                        <div class="separator">{{ strtoupper(trans('general.or')) }}</div>
+                    @endif
+
+
+                    <div class="box login-box">
+                        <div class="box-header with-border">
+                            <h1 class="box-title"> {{ trans('auth/general.login_prompt')  }}</h1>
+                        </div>
+
+
+                        <div class="login-box-body">
+                            <div class="row">
+
+                                @if ($snipeSettings->login_note)
+                                    <div class="col-md-12">
+                                        <x-alert type="info">
+                                            {!!  Helper::parseEscapedMarkedown($snipeSettings->login_note)  !!}
+                                        </x-alert>
+                                    </div>
+                                @endif
+
+                                <!-- Notifications -->
+                                <x-notifications />
+
+                                @if (!config('app.require_saml'))
+                                <div class="col-md-12">
+                                    <!-- CSRF Token -->
+
+
+                                    <fieldset name="login" aria-label="login">
+
+                                        <div class="form-group{{ $errors->has('username') ? ' has-error' : '' }}">
+                                            <label for="username" class="control-label">
+                                                <x-icon type="user" />
+                                                {{ trans('admin/users/table.username')  }}
+                                            </label>
+                                            <input class="form-control" placeholder="{{ trans('admin/users/table.username')  }}" name="username" type="text" id="username" autocomplete="{{ (config('auth.login_autocomplete') === true) ? 'on' : 'off'  }}" autocapitalize="off" spellcheck="false" autofocus>
+                                            <x-form.error name="username" />
+                                        </div>
+
+
+                                        <div class="form-group{{ $errors->has('password') ? ' has-error' : '' }}">
+                                            <label for="password" class="control-label">
+                                                <x-icon type="password" />
+                                                {{ trans('admin/users/table.password')  }}
+                                            </label>
+
+                                            <div class="input-group">
+                                                <input class="form-control" placeholder="{{ trans('admin/users/table.password')  }}" name="password" type="password" id="password-field" autocomplete="{{ (config('auth.login_autocomplete') === true) ? 'on' : 'off'  }}" autocorrect="off" autocapitalize="off" spellcheck="false">
+                                                <span class="input-group-addon">
+                                                   <i data-toggle="#password-field" class="fa fa-fw fa-eye toggle-password" aria-hidden="true"></i>
+                                                    <span class="sr-only">{{ trans('general.toggle_password_visibility') }}</span>
+                                                </span>
+                                            </div>
+
+                                            <x-form.error name="password" />
+                                        </div>
+
+                                        <div class="form-group">
+                                            <label class="form-control">
+                                                <input name="remember" type="checkbox" value="1" id="remember"> {{ trans('auth/general.remember_me')  }}
+                                            </label>
+                                        </div>
+                                    </fieldset>
+                                </div> <!-- end col-md-12 -->
+                                @endif
+                            </div> <!-- end row -->
+
+                            @if (!config('app.require_saml') && $snipeSettings->saml_enabled)
+                            <div class="row">
+                                <div class="text-right col-md-12">
+                                    <a href="{{ route('saml.login')  }}">{{ trans('auth/general.saml_login')  }}</a>
+                                </div>
+                            </div>
+                            @endif
+                        </div>
+                        <div class="box-footer">
+                            @if (config('app.require_saml'))
+                                <a class="btn btn-primary btn-block" href="{{ route('saml.login')  }}">{{ trans('auth/general.saml_login')  }}</a>
+                            @else
+                                <button class="btn btn-primary btn-block" type="submit" id="submit">
+                                    {{ trans('auth/general.login')  }}
+                                </button>
+                            @endif
+
+                            @if ($snipeSettings->custom_forgot_pass_url)
+                                <div class="col-md-12 text-right" style="padding-top: 15px;">
+                                    <a href="{{ $snipeSettings->custom_forgot_pass_url  }}" rel="noopener">{{ trans('auth/general.forgot_password')  }}</a>
+                                </div>
+                            @elseif (!config('app.require_saml'))
+                                <div class="col-md-12 text-right" style="padding-top: 15px;">
+                                    <a href="{{ route('password.request')  }}">{{ trans('auth/general.forgot_password')  }}</a>
+                                </div>
+                            @endif
+
+                        </div>
+
+                    </div> <!-- end login box -->
+
+
+                </div> <!-- col-md-4 -->
+
+            </div> <!-- end row -->
+        </div> <!-- end container -->
     </form>
-</x-guest-layout>
+
+@stop

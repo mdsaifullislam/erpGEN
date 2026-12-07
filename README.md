@@ -1,219 +1,370 @@
-# erpGEN — IT Asset Management
+![snipe-it-by-grok](https://github.com/grokability/snipe-it/assets/197404/b515673b-c7c8-4d9a-80f5-9fa58829a602)
 
-[![Laravel](https://img.shields.io/badge/Laravel-12.x-FF2D20?style=flat&logo=laravel)](https://laravel.com)
-[![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.x-38B2AC?style=flat&logo=tailwind-css)](https://tailwindcss.com)
-[![PHPUnit](https://img.shields.io/badge/Tests-49%20Passed-brightgreen)](#testing)
+[![Crowdin](https://d322cqt584bo4o.cloudfront.net/snipe-it/localized.svg)](https://crowdin.com/project/snipe-it) [![Docker Pulls](https://img.shields.io/docker/pulls/snipe/snipe-it.svg)](https://hub.docker.com/r/snipe/snipe-it/)  [![Tests in MySQL](https://github.com/grokability/snipe-it/actions/workflows/tests-mysql.yml/badge.svg)](https://github.com/grokability/snipe-it/actions/workflows/tests-mysql.yml) [![All Contributors](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgrokability%2Fsnipe-it%2Fdevelop%2F.all-contributorsrc&query=%24.contributors.length&label=all%20contributors&color=orange&style=flat-square)](CONTRIBUTORS.md) [![Discord](https://badgen.net/badge/icon/discord?icon=discord&label)](https://discord.gg/yZFtShAcKk) [![Repocharts](https://repocharts.com/badge/github/grokability/snipe-it.svg)](https://repocharts.com/repo/github/grokability/snipe-it/?ref=badge)
 
-**erpGEN** is an IT asset management system in the style of Snipe-IT: track hardware assets, software licenses, accessories, components and consumables, check them out to people, locations or other assets, and keep a full audit history of every action. Built with **Laravel 12, Blade, Tailwind CSS and Alpine.js** on SQLite/MySQL.
+# Snipe-IT - Open Source Asset Management System
 
-> erpGEN previously was a supermarket POS/ERP. It has been fully replaced by this asset management system — the POS/sales/purchasing code was removed.
+Snipe-IT is a FOSS project for asset management in IT Operations. Knowing who has which laptop, when it was purchased in
+order to depreciate it correctly, handling software licenses, etc.
 
----
+Snipe-IT is actively developed and we [release quite frequently](https://github.com/grokability/snipe-it/releases). ([Check out the live demo here](https://snipeitapp.com/demo/).)
 
-## Features
+> [!TIP]
+> __This is web-based software__. This means there is no executable file (aka no .exe files), and it must be run on a
+web server and accessed through a web browser. It runs on any Mac OS X, any flavor of Linux, as well as Windows, and we
+have a [Docker image](https://snipe-it.readme.io/docs/docker) available if that's what you're into.
 
-### Dashboard
-- Six totals tiles: **Assets, Licenses, Accessories, Consumables, Components, Users**
-- Recent Activity feed, Recent Assets table, Recent Licenses, Recent Users
-- Breakdown bars: Assets by Category, by Status, **by Company, by Department, by Location**
-- **Asset Acquisition by Month** (count + purchase cost), **Expired / Low / Out Of Stock** summary, **Upcoming Audit Due** list
+-----
 
-### Assets
-- Full CRUD with asset tag (auto-generated per the Asset Tags settings: auto-increment on/off, prefix, zero-fill), serial, model, status label, company, supplier, default location, purchase date/cost, order number, warranty, last/next audit dates
-- **Checkout** to a User, Location or another Asset (expected checkin date + note), **Checkin** back to a deployable status
-- **Bulk operations**: checkbox selection with Bulk Edit (status/location/company/supplier), Bulk Checkout to one user, Bulk Delete, plus **Clone** per asset and bulk **label printing**
-- **Asset audits**: "Audit Asset" stamps the last-audit date and schedules the next one from the audit-interval setting
-- **Image upload** and **file attachments** (Files tab: upload / download / delete)
-- **Custom fields** (see below) rendered on the asset form and detail page
-- **Soft deletes**: Deleted Assets view with restore and permanent delete
-- List filters: search (tag/name/serial), status, status type (Deployed / Ready to Deploy / Pending / Archived sidebar views), category, model, location, audit due
-- Asset detail page with Details / History / Maintenances / Components / Licenses / Files tabs and straight-line depreciated current value
-- Top-bar **"Lookup by Asset Tag"** search jumps straight to an asset
+## 🍽️ Table of Contents
 
-### Predefined Kits
-- Kits bundle asset models, license seats, accessories, consumables and components
-- One-click **Kit Checkout** to a user deploys real deployable assets matching the kit's models, assigns license seats and accessories/consumables, attaches components to the first checked-out asset, and reports anything that could not be fulfilled
+* [General Features](#general-features)
+* [Included Sync Adapters](#included-sync-adapters)
+* [MCP Server](#mcp-server)
+* [Live Demo](#live-demo)
+* [Installation](#installation)
+* [User's Manual](#users-manual)
+* [Bug Reports & Feature Requests](#bug-reports--feature-requests)
+* [Security](#security)
+* [Upgrading](#upgrading)
+* [Translations!](#translations-)
+* [Libraries, Modules & Related Projects](#libraries-modules--related-projects)
+* [Join the Community!](#join-the-community)
+* [Contributing](#contributing)
+* [Announcement List](#announcement-list)
 
-### Custom Fields & Fieldsets
-- Fieldsets group custom fields; each asset model can be assigned a fieldset
-- Field types: text, textarea, select (options in the Format column), checkbox, date — values are stored per asset, shown on the asset page and included in the CSV export
+-----
 
-### Asset Acceptance
-- Categories can **require acceptance** and carry their own EULA text
-- Checking such an asset out to a user creates a pending acceptance; the user signs (typed name) or declines under **Unaccepted Items** (`/account/accept`) — declining checks the asset back in
-- Admins see the acceptance status on the asset page
+<a name="general-features"></a>
 
-### Requests
-- Asset models, assets and accessories can be marked **requestable**; users request them under **Requestable Items** and track them in **My Requests**
-- Admins manage the queue under **Pending Requests**: Fulfil (jumps to the right checkout screen with the requester preselected) or Cancel
+## 🎯 General Features
 
-### Calendar
-- `/calendar` agenda of expected checkins, license expirations, warranty expirations and upcoming audits, grouped by month
+<table border="0" width="100%">
+<tr>
+<td valign="top" width="50%">
 
-### Licenses
-- CRUD with product key, seats, manufacturer, supplier, category, purchase/expiration dates, licensed-to name/email, reassignable flag
-- Seat management: each seat can be checked out to a user or an asset and checked back in; available-seat counts everywhere
+🎉 Mobile-friendly for asset updates on the go<br />
+🎉 Runs on any Linux, Windows or Mac web server<br />
+🎉 Web-based software so it works on any device<br />
+🎉 Slack/Teams notification integration for check-in/check-out<br />
+🎉 Tons of security features to keep your data safe<br />
+🎉 Pre-defined "kits" for faster checkouts<br />
+🎉 SAML SSO login<br />
+🎉 JAMF integration via Jamf2Snipe or Jira<br />
+🎉 Role-based groups with granular permissions<br />
+🎉 Easy transferring of items between users<br />
+🎉 Per-user light/dark mode<br />
+🎉 Optional digital signatures on item acceptance<br />
+🎉 Robust JSON REST API<br />
 
-### Accessories, Components, Consumables
-- **Accessories** — quantity stock with checkout/checkin to users and remaining counts
-- **Components** — assign quantities of RAM/SSDs/drives to assets, unassign, stock enforced
-- **Consumables** — checkout to a user consumes one unit; low-stock (`min_amt`) alerts in the top bar
+</td>
+<td valign="top" width="50%">
 
-### People
-- User management with username, job title, employee number, phone, department, location, company, manager, role, **avatar upload** and **permission groups**
-- **Soft deletes** with a Deleted People view, restore and permanent delete
-- Person page shows everything checked out to them plus their activity
 
-### Maintenances
-- Repairs, upgrades, PAT tests and services per asset, with supplier, dates and cost
-- **Maintenance Types** are a managed settings list (not free text); existing records are migrated to it
+🎉 Translated into over 55 languages for easy localization<br />
+🎉 Per-user language support for distributed teams<br />
+🎉 One-click (or cron) backups<br />
+🎉 Active Directory/LDAP login & user sync<br />
+🎉 Google Secure LDAP user sync<br />
+🎉 SCIM support for automatic user provisioning<br />
+🎉 Third-party integrations with RMMs, MDMs, and other cloud services<br />
+🎉 CSV import for quickly getting up and running<br />
+🎉 Supports multiple companies within one installation<br />
+🎉 Native MDM/RMM sync adapters 🆕<br />
+🎉 Calendar view 🆕<br />
+🎉 Native MCP Server 🆕<br />
 
-### Import & Export
-- **CSV export** on the Assets, Licenses, Accessories, Components, Consumables and People lists (current filters respected; asset export includes custom-field columns)
-- **CSV import** (`/import`) for Assets and Users: columns are matched by header name, missing models/categories/manufacturers/statuses/locations/departments are created on the fly, duplicates are skipped, and a created/skipped/error summary is shown. Sample CSVs are downloadable from the import page
+</td>
+</tr>
+</table>
 
-### Labels & Barcodes
-- Per-asset label page and bulk label print: **QR code** (link to the asset) + **Code128 barcode** of the asset tag, sized by the Labels settings
+Check out the project's [features](https://snipeitapp.com/features) for a more
+complete
+list!
 
-### Admin Settings (`/admin`)
-- Tile hub like Snipe-IT: **Branding** (site name, logo upload, login text), **General** (per-page, default EULA, audit interval, alert email), **Security** (minimum password length, enforced on user create), **Groups**, **Localization** (locale + date format, applied to date display), **Notifications** (alert email, low-stock threshold, email-on-checkout/checkin toggles — stored), **Asset Tags** (auto-increment/prefix/zero-fill — applied to generated tags), **Labels**, **Backups** (one-click JSON export of all main tables), **API Tokens**
-- **Groups & permissions**: groups carry permission checkboxes (`assets.*`, `licenses.*`, `accessories.*`, `components.*`, `consumables.*`, `people.*`, `kits.*`, `admin`); users can belong to several groups and the permissions are enforced on the asset/license/people/admin routes, with super-admin bypass
+-----
 
-### Settings
-- Status Labels (deployable / pending / archived / undeployable, colour-coded), Asset Models (with fieldset + requestable flag), Categories (with require-acceptance + EULA), Manufacturers, Suppliers, Departments, Locations, Companies, Depreciations, **Custom Fieldsets**, **Custom Fields**, **Maintenance Types**
+<a name="included-sync-adapters"></a>
 
-### Reports
-- **Activity Report** — the full action log (creates, updates, checkouts, checkins, deletes), filterable
-- **Audit Log** — the same log focused/filterable by action type
-- **Custom Asset Report** — pick the columns, filter by status/category/location, view in the browser or download as CSV
-- **Accessory Report** — quantities, active/total checkouts and current holders per accessory
-- **Asset Maintenance Report** — all maintenances with total cost and open count
-- **Depreciation Report** — straight-line current value per asset from purchase cost and the model's depreciation schedule
-- **License Report** — seats total / used / available per license
+## 🔄 Included Sync Adapters
 
-## REST API
+Snipe-IT comes with 26 (and growing!) sync adapters that let you integrate your favorite (or at least begrudgingly
+useful) MDM and RMM systems with Snipe-IT so that everything stays updated across all of your tooling.
 
-Token-based API (Laravel Sanctum). Create a token under **User menu → API Tokens** (or Admin Settings → OAuth & API), then send it as `Authorization: Bearer <token>`:
+<table border="0" width="100%">
+<colgroup>
+<col width="50%" />
+<col width="50%" />
+</colgroup>
+<tr>
+<td valign="top">
 
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| GET / POST | `/api/v1/hardware` | List / create assets |
-| GET / PUT / DELETE | `/api/v1/hardware/{id}` | Show / update / soft-delete an asset |
-| POST | `/api/v1/hardware/{id}/checkout` | Body: `checkout_to_type` (`user`/`location`/`asset`), `assigned_to`, optional `expected_checkin`, `note` |
-| POST | `/api/v1/hardware/{id}/checkin` | Check an asset back in |
-| GET / POST | `/api/v1/licenses` | List / create licenses (seats are synced automatically) |
-| GET / PUT / DELETE | `/api/v1/licenses/{id}` | Show / update / delete a license |
-| GET / POST | `/api/v1/accessories` | List / create accessories |
-| GET / PUT / DELETE | `/api/v1/accessories/{id}` | Show / update / delete an accessory |
-| GET / POST | `/api/v1/users` | List / create users |
-| GET / PUT / DELETE | `/api/v1/users/{id}` | Show / update / soft-delete a user |
+🔄 Action1<br />
+🔄 Addigy<br />
+🔄 Apple Business Manager<br />
+🔄 Custom HTTP<br />
+🔄 Fleet<br />
+🔄 Google Workspace (ChromeOS)<br />
+🔄 Iru (Kandji)<br />
+🔄 Jamf Platform<br />
+🔄 Jamf Pro<br />
+🔄 Jamf School<br />
+🔄 JumpCloud<br />
+🔄 Kaseya VSA 10<br />
+🔄 Landscape<br />
+🔄 Level.io<br />
 
-List endpoints support `search`, `per_page` (max 100) and, for hardware, `status_id`. Unauthenticated requests get `401`.
+</td>
+<td valign="top">
 
-## Not implemented (vs. Snipe-IT)
+🔄 ManageEngine Endpoint Central<br />
+🔄 Meraki Systems Manager<br />
+🔄 Microsoft Intune<br />
+🔄 Mosyle Business<br />
+🔄 Mosyle Manager<br />
+🔄 NinjaOne<br />
+🔄 Omnissa Workspace ONE<br />
+🔄 osctrl<br />
+🔄 Sophos Central<br />
+🔄 UniFi<br />
+🔄 UniFi Access<br />
+🔄 Zentral<br />
 
-Honest list of what is still missing compared to a full Snipe-IT install:
+</td>
+</tr>
+</table>
 
-- **Email delivery** — notification toggles and the alert email are stored, but checkout/checkin/alert emails are not actually sent yet (no mailer is configured beyond `log`)
-- **LDAP / SAML / SSO** sign-in, two-factor authentication, and login-attempt throttling UI
-- **Predefined kit checkout to locations/assets** — kits check out to users only
-- **Encrypted custom-field storage** — the `encrypted` flag exists on custom fields but values are stored in plain text
-- **Barcode/QR scanning** in the browser (labels are generated, but there is no camera scan-to-find flow) and label templates beyond one size-configurable layout
-- **Backups restore** — backups can be downloaded as JSON, but there is no in-app restore/import of a backup file
-- **Uploads on Railway are ephemeral** — images/files use the local `public` disk; Railway's filesystem resets on redeploy, so uploads made on the live site do not persist across deploys (use an S3-compatible disk for permanent storage)
-- Scheduled **expiry/audit alert digests**, asset **depreciation reports by month**, and **SCIM provisioning** are not built
+-----
 
----
+<a name="mcp-server"></a>
 
-## Demo Accounts
+## 🤖 MCP Server
 
-All seeded accounts use password: **`password`**
+The Model Context Protocol (MCP) is a protocol for managing inventory systems. Snipe-IT includes an MCP server that
+allows other systems like Claude or ChatGPT to query and update Snipe-IT's inventory data in real-time.
 
-| Role | Email | Username |
-| :--- | :--- | :--- |
-| Super Admin | `admin@erpgen.local` | `admin` |
-| Admin | `jane@erpgen.local` | `jane` |
-| User | `john@erpgen.local` | `john` |
-| User | `sara@erpgen.local` | `sara` |
-| User | `mike@erpgen.local` | `mike` |
+-----
 
-Seed data includes 5 status labels, 21 categories, 13 manufacturers, 15 asset models, 25 assets (12 deployed), 4 licenses (80 seats), 5 accessories, 4 components, 4 consumables, 4 maintenances, a starter activity log, 2 predefined kits, a "Computer Details" fieldset with 3 custom fields, 3 permission groups, 7 maintenance types and the default app settings. The Laptops category requires acceptance, and the MacBook Air / iPhone models and two accessories are requestable.
+<a name="live-demo"></a>
 
-## Setup
+## 🌟 Live Demo
 
-```bash
-composer install
-cp .env.example .env
-php artisan key:generate
-php artisan migrate:fresh --seed
-npm install && npm run build
-php artisan serve
-```
+Want to try Snipe-IT before installing it? Hop into one of our public sandboxes. No signup required.
 
-Then log in at `/login` with `admin@erpgen.local` / `password`.
+| Branch                                            | URL                                                      |
+|---------------------------------------------------|----------------------------------------------------------|
+| **Stable release**                                | [demo.snipeitapp.com](https://demo.snipeitapp.com)       |
+| **Develop branch** (previews unreleased features) | [develop.snipeitapp.com](https://develop.snipeitapp.com) |
 
-## Deployment — Railway + TiDB
+Log in with any of the following accounts:
 
-The app deploys to [Railway](https://railway.com) as a single Docker container
-(`Dockerfile` + `railway.json` in the repo root) with a
-[TiDB Cloud](https://tidbcloud.com) (MySQL-compatible) database.
+| Role                 | Username   | Password   |
+|----------------------|------------|------------|
+| Admin user           | `admin`    | `password` |
+| Assets manager       | `assets`   | `password` |
+| Test user (no privs) | `testuser` | `password` |
 
-- **Container:** `php:8.3-cli` — Composer dependencies and the Vite build are
-  baked into the image; `docker/entrypoint.sh` caches config/routes, runs
-  `php artisan migrate --force` (never `--fresh`), links storage, and serves
-  with `php artisan serve --host=0.0.0.0 --port=$PORT` (Railway injects `$PORT`).
-- **Database:** TiDB Cloud over TLS. `DB_SSLMODE=required` makes
-  `config/database.php` point PDO at the system CA bundle
-  (`/etc/ssl/certs/ca-certificates.crt`) so the encrypted connection verifies.
-  Sessions, cache and queue also use the database driver on TiDB.
+> [!IMPORTANT]
+> These are **public** demos. Please do not enter real asset, license, or user information while testing. Data resets
+several times a day, and email editing, access-level changes, password changes, and outbound email are all disabled to
+prevent abuse.
 
-### Railway environment variables
 
-Set these in the Railway service (values are secrets — never commit them):
+If you hit a maintenance page, give it a few minutes and refresh. That means the demo server is being updated with the
+latest code from the develop branch, or the database is being reset.
 
-| Variable | Notes |
-| :--- | :--- |
-| `APP_NAME` | e.g. `erpGEN Asset Management` |
-| `APP_ENV` | `production` |
-| `APP_KEY` | generate with `php artisan key:generate --show` |
-| `APP_DEBUG` | `false` |
-| `APP_URL` | the Railway public URL, e.g. `https://erpgen-production-xxxx.up.railway.app` |
-| `DB_CONNECTION` | `mysql` |
-| `DB_HOST` | TiDB Cloud gateway host |
-| `DB_PORT` | `4000` |
-| `DB_DATABASE` | `test` (TiDB Zero default) |
-| `DB_USERNAME` | TiDB Cloud username |
-| `DB_PASSWORD` | TiDB Cloud password |
-| `DB_SSLMODE` | `required` |
-| `SESSION_DRIVER` | `database` |
-| `CACHE_STORE` | `database` |
-| `QUEUE_CONNECTION` | `database` |
-| `LOG_CHANNEL` | `stack` (optional) |
-| `MAIL_MAILER` | `log` (default; set SMTP values to send mail) |
 
-First deploy seeds nothing automatically — after the service is up, run
-`php artisan migrate:fresh --seed --force` once from a local checkout pointed
-at the same TiDB instance (or via Railway's shell) to load the demo data and
-the `admin@erpgen.local` / `password` admin.
+-----
 
-> ⚠️ **TiDB Zero expiry:** the current TiDB Zero instance was provisioned on
-> 2026-12-07 and **expires 2027-01-06** unless it is claimed into a TiDB Cloud
-> account. Claim it before then via the claim URL saved in
-> `hidden/tidb-zero-raw.json` (gitignored, local only) — after expiry the
-> database and all its data are deleted.
+<a name="installation"></a>
 
-## Testing
+## 🛠️ Installation
 
-```bash
-php artisan test
-```
+For instructions on installing and configuring Snipe-IT on your server, check out the [installation manual](https://snipe-it.readme.io/docs). (Please see the [requirements documentation](https://snipe-it.readme.io/docs/installation#requirements) for full requirements.)
 
-```text
-Tests:    49 passed (256 assertions)
-```
+If you're having trouble with the installation, please check the [Common Issues](https://snipe-it.readme.io/docs/common-issues) and [Getting Help](https://snipe-it.readme.io/docs/getting-help) documentation, and search this repository's open *and* closed issues for help.
 
-The feature suite covers auth, the dashboard, asset CRUD + checkout/checkin, asset-tag lookup, license seats, accessory/consumable checkout, component stock rules, settings CRUD and all report pages, plus the parity features: kit checkout, acceptance accept/decline, requests, bulk edit/checkout, CSV import, custom fields, the REST API, labels, audits, soft delete/restore, group-permission enforcement and uploads.
+-----
 
-## License
+<a name="users-manual"></a>
 
-Proprietary software built for erpGEN. Feature set and layout are inspired by the Snipe-IT demo; all code in this repository is original.
+## 🫶🏻 User's Manual
+For help using Snipe-IT, check out the [user's manual](https://snipe-it.readme.io/docs/overview).
+
+-----
+<a href="https://repocharts.com/repo/github/grokability/snipe-it/?ref=card"><picture><source media="(prefers-color-scheme: dark)" srcset="https://repocharts.com/og/live/growth.png?repo=github%2Fgrokability%2Fsnipe-it&theme=dark&size=wide&src=readme"><img alt="snipe-it star growth on Repocharts" src="https://repocharts.com/og/live/growth.png?repo=github%2Fgrokability%2Fsnipe-it&theme=light&size=wide&src=readme" width="600"></picture></a>
+
+-----
+<a name="bug-reports--feature-requests"></a>
+
+## 🐛 Bug Reports & Feature Requests
+
+Feel free to check out the [GitHub Issues for this project](https://github.com/grokability/snipe-it/issues) to open a bug report or see what open issues you can help with. Please search through existing issues (open *and* closed) to see if your question has already been answered before opening a new issue.
+
+> [!IMPORTANT]  
+> **PLEASE see the [Getting Help Guidelines](https://snipe-it.readme.io/docs/getting-help) and [Common Issues](https://snipe-it.readme.io/docs/common-issues) before opening a ticket, and be sure to complete all of the questions in the Github Issue template to help us to help you as quickly as possible.**
+
+-----
+
+<a name="security"></a>
+
+## 🔒 Security
+
+> [!IMPORTANT]
+> To report a security vulnerability, use
+**[GitHub Security Advisories](https://github.com/grokability/snipe-it/security)**
+or email [security@snipeitapp.com](mailto:security@snipeitapp.com). Please do not open a regular issue, since
+security reports should stay off the
+public issue tracker until a fix is released.
+
+We use GitHub Security Advisories (GHSAs) to manage responsible disclosure for the Snipe-IT codebase.
+
+**Before you submit a report, please:**
+
+1. Search the [existing GHSA list](https://github.com/grokability/snipe-it/security/advisories) first. A match may
+   already be reported, and if the fix isn't in a tagged release yet, the advisory may not be published.
+2. Test against `master` or `develop` to be sure the issue isn't already patched.
+3. Leave the package name and ecosystem fields blank. Snipe-IT is not distributed as a package.
+4. Specify the version range that is affected.
+5. Provide CVSS and CWE references via the GHSA UI.
+
+**Response time:** You can typically expect a response within five business days, and most fixes are released within a
+week of the initial disclosure. If you report a vulnerability we've already received from someone else, we will add your
+GitHub username to the original GHSA so you get credit for the parallel discovery.
+
+> [!NOTE]
+> 🏆 We do not run a bug bounty program and do not offer monetary rewards, but researchers who report multiple
+high-quality vulnerabilities may be added to
+our [Security Researchers Hall of Fame](https://snipeitapp.com/thanks#security-researcher-hall-of-fame).
+
+
+-----
+
+<a name="upgrading"></a>
+
+## ⬆️ Upgrading
+
+Please see the [upgrading documentation](https://snipe-it.readme.io/docs/upgrading) for instructions on upgrading Snipe-IT.
+
+------
+
+<a name="translations-"></a>
+
+## 🌐 Translations!
+
+Please see the [translations documentation](https://snipe-it.readme.io/docs/translations) for information about available languages and how to add translations to Snipe-IT.
+
+-----
+
+<a name="libraries-modules--related-projects"></a>
+
+## 👩‍💻 Libraries, Modules & Related Projects
+
+Since the release of the JSON REST API, several third-party developers have been developing modules and libraries to work with Snipe-IT.  
+
+> [!NOTE]
+> As these were created by third-parties, Snipe-IT cannot provide support for these projects, and you should contact the
+developers directly if you need assistance. Additionally, Snipe-IT makes no guarantees as to the reliability, accuracy
+or maintainability of these libraries. Use at your own risk. :)
+
+### Libraries & Modules
+
+- [SnipeScheduler](https://github.com/JSY-Ben/SnipeScheduler) by [@JSY-Ben](https://github.com/JSY-Ben) - An Asset Reservation/Checkout System for Snipe-IT
+- [Snipe-IT MCP Server](https://github.com/jameshgordy/snipeit-mcp) by [@jameshgordy](https://github.com/jameshgordy) - A Model Context Protocol (MCP) server for managing Snipe-IT inventory systems
+- [SnipeSharp - .NET module in C#](https://github.com/barrycarey/SnipeSharp) by [@barrycarey](https://github.com/barrycarey)
+- [SnipeitPS](https://github.com/snazy2000/SnipeitPS) by [@snazy2000](https://github.com/snazy2000) - Powershell API Wrapper for Snipe-it
+- [jamf2snipe](https://github.com/grokability/jamf2snipe) - Python script to sync assets between a JAMFPro instance and a Snipe-IT instance
+- [jamf-snipe-rename](https://macblog.org/jamf-snipe-rename/) - Python script to rename computers in Jamf from Snipe-IT
+- [Snipe-IT plugin for Jira Service Desk](https://marketplace.atlassian.com/apps/1220964/snipe-it-for-jira)
+- [Rudder2Snipe](https://github.com/norbertoaquino/rudder2snipe) by [@norbertoaquino](https://github.com/norbertoaquino) - Rudder.io integration for Snipe-IT
+- [Python 3 CSV importer](https://github.com/gastamper/snipeit-csvimporter) - allows importing assets into Snipe-IT based on Item Name rather than Asset Tag.
+- [Snipe-IT Kubernetes Helm Chart](https://github.com/t3n/helm-charts/tree/master/snipeit) - For more information, [click here](https://hub.helm.sh/charts/t3n/snipeit).
+- [Snipe-IT Bulk Edit](https://github.com/bricelabelle/snipe-it-bulkedit) - Google Script files to use Google Sheets as a bulk checkout/checkin/edit tool for Snipe-IT.
+- [MosyleSnipeSync](https://github.com/RodneyLeeBrands/MosyleSnipeSync) by [@Karpadiem](https://github.com/Karpadiem) - Python script to synchronize information between Mosyle and Snipe-IT.
+- [WWW::SnipeIT](https://github.com/SEDC/perl-www-snipeit) by [@SEDC](https://github.com/SEDC) - perl module for accessing the API
+- [UniFi to Snipe-IT](https://www.edtechirl.com/p/snipe-it-and-azure-asset-management) originally by [@karpadiem](https://github.com/karpadiem) - Python script that synchronizes UniFi devices with Snipe-IT.
+- [Kandji2Snipe](https://github.com/grokability/kandji2snipe) by [@briangoldstein](https://github.com/briangoldstein) - Python script that synchronizes Kandji with Snipe-IT.
+- [snipeit-warranty-sync](https://github.com/checkwarranty/snipeit-warranty-sync)
+  by [@checkwarranty](https://github.com/checkwarranty) - Python script to synchronize hardware warranty expiration
+  dates and factory specs (Dell, Lenovo, HP, Apple) with Snipe-IT.
+- [SnipeAgent](https://github.com/ReticentRobot/SnipeAgent) by [@ReticentRobot](https://github.com/ReticentRobot) - Windows agent for Snipe-IT.
+- [Gate Pass Generator](https://github.com/cha7uraAE/snipe-it-gate-pass-system) by [@cha7uraAE](https://github.com/cha7uraAE) - A Streamlit application for generating gate passes based on hardware data from a Snipe-IT API.
+- [IT-Tools](https://github.com/chrisnox/Snipeit-it-tools) by [@chrisnox](https://github.com/chrisnox) - Browser
+  bookmarklets for PDF handover/return
+  protocols, digital signatures, label printing (Zebra ZD410), AirWatch MDM sync and Lansweeper CSV import.
+
+We also have a handful of [Google Apps scripts](https://github.com/grokability/google-apps-scripts-for-snipe-it) to help with various tasks.
+
+-----
+
+<a name="mobile-apps"></a>
+
+## 📱 Mobile Apps
+
+Our [official mobile app](https://github.com/grokability/snipe-it-mobile) is currently in beta, and other developers
+have also created native mobile apps for Snipe-IT using our API.
+
+**For updates on the official mobile app**, join us in
+the [#official-mobile-app channel](https://discord.com/channels/849770616521359401/1430282366995267584) in the
+**[Snipe-IT Discord](https://discord.gg/yZFtShAcKk)** server. To download the beta, grab it
+on [Testflight (iOS)](https://testflight.apple.com/join/3B3YcWph) or
+the [Google Play store for Android](https://play.google.com/store/apps/details?id=com.grokability.snipeitmobile).
+
+Third-party apps built on the Snipe-IT API:
+
+- [SnipeMate](https://snipemate.app/) (iOS, Google Play, Huawei AppGallery) by Mars Technology
+- [Snipe-Scan](https://apps.apple.com/do/app/snipe-scan/id6744179400?uo=2) (iOS) by Nicolas Maton
+- [Snipe-IT Assets Management](https://play.google.com/store/apps/details?id=com.diegogarciadev.assetsmanager.snipeit&hl=en&pli=1)
+  (Google Play) by DiegoGarciaDEV\*
+- [AssetX for Snipe-IT](https://apps.apple.com/my/app/assetx-for-snipe-it/id6741996196?uo=2) (iOS) by Rishi Gupta
+- [SnipeScanner](https://apps.apple.com/au/app/snipescanner/id6746058955) (iOS) by Jimmy Fletcher
+- [SnipeMobile](https://github.com/Callandt/SnipeMobile) (iOS, beta) by Avery Callandt
+
+\* Requires a file to be placed on the Snipe-IT server. Not compatible with hosted versions.
+
+-----
+
+<a name="join-the-community"></a>
+
+## 🕺 Join the Community!
+
+- **[Join our Discord](https://discord.gg/yZFtShAcKk)!** It’s full of great people. We even wrote about it [here](https://grokstar.dev/culture/2024/06/the-unlikely-rise-of-discord-as-a-support-channel/)!
+- **Follow us on Bluesky** at [@snipeitapp.com](https://bsky.app/profile/snipeitapp.com)
+- **Follow us on Mastodon** at [hachyderm.io/@grokability](https://hachyderm.io/@grokability)
+- **Follow our blog** at [Grokstar.Dev](https://grokstar.dev)
+- **Subscribe here** on Github for notifications about new releases. (We recommend selecting "Releases" only for most users - this repo can get noisy.)
+
+-----
+
+<a name="contributing"></a>
+
+## ✍️ Contributing
+
+**Please refrain from submitting issues or pull requests generated by fully-automated tools. Maintainers reserve the right, at their sole discretion, to close such submissions and to block any account responsible for them.** Please see our [AI Contribution Policy](https://snipe-it.readme.io/docs/contributing-overview#ai-usage-policy) for more information.
+
+Contributions should follow from a human-to-human discussion in the form of an issue for the best chances of being
+merged into the core project. (Sometimes we might already be working on that feature, sometimes we've decided against it
+for a reason, and sometimes we just need to discuss the best way to implement it.)
+
+Please see the complete documentation on [contributing and developing for Snipe-IT](https://snipe-it.readme.io/docs/contributing-overview).
+
+This project is released with a [Contributor Code of Conduct](CODE_OF_CONDUCT.md). By participating in this project you agree to abide by its terms.
+
+The ERD is available [online here](https://drawsql.app/templates/snipe-it).
+
+Be sure to check out all of the [amazing people](CONTRIBUTORS.md) that have contributed to Snipe-IT over the years!
+
+------
+
+<a name="announcement-list"></a>
+
+## 📢 Announcement List
+
+To be notified of important news (such as new releases, security advisories,
+etc.), [sign up for our list](http://eepurl.com/XyZKz). We'll never sell or give away your info, and we'll only email
+you when it's important.
+
+We also usually make smaller announcements on our social
+accounts, [our Discord channel](https://grokstar.dev/culture/2024/06/the-unlikely-rise-of-discord-as-a-support-channel/),
+and [our blog](https://grokstar.dev), so be sure to
+subscribe to those if you're looking for more granular announcements.

@@ -1,43 +1,138 @@
-# erpGEN — Laravel 11 on Railway (single container, php artisan serve)
-# Chosen over php-apache/fpm+nginx for simplicity and reliability at demo
-# scale: one process, Railway injects $PORT, no vhost/supervisor config.
+FROM ubuntu:26.04
+LABEL maintainer="Brady Wetherington <bwetherington@grokability.com>"
 
-# ---- Stage 1: build Vite assets ----
-FROM node:22-alpine AS assets
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY vite.config.js tailwind.config.js postcss.config.js ./
-COPY resources ./resources
-COPY public ./public
-RUN npm run build
+# No need to add `apt-get clean` here, reference:
+# - https://github.com/grokability/snipe-it/pull/9201
+# - https://docs.docker.com/develop/develop-images/dockerfile_best-practices/#apt-get
 
-# ---- Stage 2: PHP runtime ----
-FROM php:8.3-cli
-WORKDIR /app
+RUN export DEBIAN_FRONTEND=noninteractive; \
+    export DEBCONF_NONINTERACTIVE_SEEN=true; \
+    echo 'tzdata tzdata/Areas select Etc' | debconf-set-selections; \
+    echo 'tzdata tzdata/Zones/Etc select UTC' | debconf-set-selections; \
+    apt-get update -qqy \
+ && apt-get install -qqy --no-install-recommends \
+apt-utils \
+apache2 \
+apache2-bin \
+libapache2-mod-php8.5 \
+php8.5-curl \
+php8.5-ldap \
+php8.5-mysql \
+php8.5-gd \
+php8.5-xml \
+php8.5-mbstring \
+php8.5-zip \
+php8.5-bcmath \
+php8.5-redis \
+php-memcached \
+patch \
+curl \
+wget  \
+vim \
+git \
+cron \
+mariadb-client \
+supervisor \
+libldap-common \
+ca-certificates \
+unzip \
+dnsutils \
+&& rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# System deps: git/unzip for Composer, CA certs for TiDB Cloud TLS
-# (config/database.php points PDO at /etc/ssl/certs/ca-certificates.crt).
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        git unzip libzip-dev libpng-dev libonig-dev ca-certificates \
-    && docker-php-ext-install pdo_mysql mbstring zip gd bcmath \
-    && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+RUN phpenmod gd
+RUN phpenmod bcmath
 
-COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist
+RUN sed -i 's/variables_order = .*/variables_order = "EGPCS"/' /etc/php/8.5/apache2/php.ini
+RUN sed -i 's/variables_order = .*/variables_order = "EGPCS"/' /etc/php/8.5/cli/php.ini
+RUN sed -i 's/session.upload_progress.enabled = .*/session.upload_progress.enabled = 0/' /etc/php/8.5/cli/php.ini
 
-COPY . .
-COPY --from=assets /app/public/build ./public/build
+RUN useradd -m --uid 10000 --gid 50 docker
 
-RUN composer dump-autoload --optimize \
-    && php artisan package:discover --ansi \
-    && mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cache \
-    && chmod -R 775 storage bootstrap/cache
+RUN echo export APACHE_RUN_USER=docker >> /etc/apache2/envvars
+RUN echo export APACHE_RUN_GROUP=staff >> /etc/apache2/envvars
 
-COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY docker/000-default.conf /etc/apache2/sites-enabled/000-default.conf
 
-EXPOSE 8080
-CMD ["/entrypoint.sh"]
+#SSL
+RUN mkdir -p /var/lib/snipeit/ssl
+#COPY docker/001-default-ssl.conf /etc/apache2/sites-enabled/001-default-ssl.conf
+COPY docker/001-default-ssl.conf /etc/apache2/sites-available/001-default-ssl.conf
+
+RUN a2enmod ssl
+RUN a2ensite 001-default-ssl.conf
+
+COPY . /var/www/html
+
+RUN a2enmod rewrite
+
+# Apache Limits Defaults
+COPY docker/apache-limits.conf /etc/apache2/conf-available/limits.conf
+RUN a2enconf limits
+
+# Suppress Apache version + OS from the Server response header and from
+# the default error-page footer.
+RUN sed -i 's/^ServerTokens.*/ServerTokens Prod/' /etc/apache2/conf-available/security.conf \
+    && sed -i 's/^ServerSignature.*/ServerSignature Off/' /etc/apache2/conf-available/security.conf
+
+COPY docker/column-statistics.cnf /etc/mysql/conf.d/column-statistics.cnf
+
+############ INITIAL APPLICATION SETUP #####################
+
+WORKDIR /var/www/html
+
+#Append to bootstrap file (less brittle than 'patch')
+# RUN sed -i 's/return $app;/$env="production";\nreturn $app;/' bootstrap/start.php
+
+#copy all configuration files
+# COPY docker/*.php /var/www/html/app/config/production/
+COPY docker/docker.env /var/www/html/.env
+
+RUN chown -R docker /var/www/html
+
+RUN \
+	rm -r "/var/www/html/storage/private_uploads" && ln -fs "/var/lib/snipeit/data/private_uploads" "/var/www/html/storage/private_uploads" \
+      && rm -rf "/var/www/html/public/uploads" && ln -fs "/var/lib/snipeit/data/uploads" "/var/www/html/public/uploads" \
+      && rm -r "/var/www/html/storage/app/backups" && ln -fs "/var/lib/snipeit/dumps" "/var/www/html/storage/app/backups" \
+      && mkdir -p "/var/lib/snipeit/keys" && ln -fs "/var/lib/snipeit/keys/oauth-private.key" "/var/www/html/storage/oauth-private.key" \
+      && ln -fs "/var/lib/snipeit/keys/oauth-public.key" "/var/www/html/storage/oauth-public.key" \
+      && ln -fs "/var/lib/snipeit/keys/ldap_client_tls.cert" "/var/www/html/storage/ldap_client_tls.cert" \
+      && ln -fs "/var/lib/snipeit/keys/ldap_client_tls.key" "/var/www/html/storage/ldap_client_tls.key" \
+      && chown docker "/var/lib/snipeit/keys/" \
+      && chown -Rh docker "/var/www/html/storage/" \
+      && chmod +x /var/www/html/artisan \
+      && echo "Finished setting up application in /var/www/html"
+
+############## DEPENDENCIES via COMPOSER ###################
+
+#global install of composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+# Get dependencies
+USER docker
+RUN COMPOSER_CACHE_DIR=/dev/null /usr/bin/php /usr/bin/composer install --no-dev --working-dir=/var/www/html && rm -rf /var/www/html/vendor/*/*/.git
+USER root
+
+############### APPLICATION INSTALL/INIT #################
+
+#RUN php artisan app:install
+# too interactive! Try something else
+
+#COPY docker/app_install.exp /tmp/app_install.exp
+#RUN chmod +x /tmp/app_install.exp
+#RUN /tmp/app_install.exp
+
+############### DATA VOLUME #################
+
+VOLUME ["/var/lib/snipeit"]
+
+##### START SERVER
+
+COPY docker/startup.sh docker/supervisord.conf /
+COPY docker/supervisor-exit-event-listener /usr/bin/supervisor-exit-event-listener
+RUN chmod +x /startup.sh /usr/bin/supervisor-exit-event-listener
+
+CMD ["/startup.sh"]
+
+EXPOSE 80
+EXPOSE 443

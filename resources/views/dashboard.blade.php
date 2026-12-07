@@ -1,200 +1,225 @@
-<x-app-layout>
-    <x-slot name="title">Dashboard</x-slot>
+@extends('layouts/default')
 
-    <h1 class="text-2xl font-semibold text-gray-800 mb-4">Dashboard</h1>
+{{-- Page title --}}
+@section('title')
+{{ trans('general.dashboard') }}
+@parent
+@stop
 
-    {{-- Stat tiles --}}
-    <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-        @php
-            $tileData = [
-                ['Total Assets', $tiles['assets'], '#00c0ef', route('assets.index')],
-                ['Total Licenses', $tiles['licenses'], '#00a65a', route('licenses.index')],
-                ['Total Accessories', $tiles['accessories'], '#f39c12', route('accessories.index')],
-                ['Total Consumables', $tiles['consumables'], '#dd4b39', route('consumables.index')],
-                ['Total Components', $tiles['components'], '#605ca8', route('components.index')],
-                ['Total Users', $tiles['users'], '#39cccc', route('people.index')],
-            ];
-        @endphp
-        @foreach ($tileData as [$label, $count, $color, $url])
-            <a href="{{ $url }}" class="block rounded shadow-sm text-white p-4 hover:opacity-90" style="background-color: {{ $color }}">
-                <div class="text-3xl font-bold">{{ number_format($count) }}</div>
-                <div class="text-sm mt-1">{{ $label }}</div>
-            </a>
-        @endforeach
-    </div>
 
-    <div class="grid lg:grid-cols-3 gap-6">
-        <div class="lg:col-span-2 space-y-6">
-            {{-- Recent assets --}}
-            <div class="bg-white rounded shadow-sm">
-                <div class="px-4 py-3 border-b flex justify-between items-center">
-                    <h2 class="font-semibold">Recent Assets</h2>
-                    <a href="{{ route('assets.index') }}" class="text-sm text-[#3c8dbc] hover:underline">View all</a>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="min-w-full text-sm">
-                        <thead class="bg-gray-50 text-left text-gray-500 uppercase text-xs">
-                            <tr><th class="px-4 py-2">Asset Tag</th><th class="px-4 py-2">Name</th><th class="px-4 py-2">Category</th><th class="px-4 py-2">Model</th><th class="px-4 py-2">Status</th><th class="px-4 py-2 text-right">Purchase Cost</th><th class="px-4 py-2">Checked Out To</th></tr>
-                        </thead>
-                        <tbody class="divide-y">
-                            @forelse ($recentAssets as $asset)
-                                <tr>
-                                    <td class="px-4 py-2"><a class="text-[#3c8dbc] hover:underline" href="{{ route('assets.show', $asset) }}">{{ $asset->asset_tag }}</a></td>
-                                    <td class="px-4 py-2">{{ $asset->name }}</td>
-                                    <td class="px-4 py-2">{{ $asset->model?->category?->name ?? '—' }}</td>
-                                    <td class="px-4 py-2">{{ $asset->model?->name ?? '—' }}</td>
-                                    <td class="px-4 py-2">@include('partials.status-badge', ['status' => $asset->status])</td>
-                                    <td class="px-4 py-2 text-right">{{ $asset->purchase_cost !== null ? '$'.number_format((float) $asset->purchase_cost, 2) : '—' }}</td>
-                                    <td class="px-4 py-2">{{ $asset->assignee()?->name ?? '—' }}</td>
-                                </tr>
-                            @empty
-                                <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">No assets yet.</td></tr>
-                            @endforelse
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+{{-- Page content --}}
+@section('content')
 
-            <div class="grid md:grid-cols-2 gap-6">
-                {{-- Recent licenses --}}
-                <div class="bg-white rounded shadow-sm">
-                    <div class="px-4 py-3 border-b"><h2 class="font-semibold">Recent Licenses</h2></div>
-                    <ul class="divide-y text-sm">
-                        @forelse ($recentLicenses as $license)
-                            <li class="px-4 py-2 flex justify-between">
-                                <a class="text-[#3c8dbc] hover:underline" href="{{ route('licenses.show', $license) }}">{{ $license->name }}</a>
-                                <span class="text-gray-500">{{ $license->available_seats }} / {{ $license->seats }} seats free</span>
-                            </li>
-                        @empty
-                            <li class="px-4 py-6 text-center text-gray-400">No licenses yet.</li>
-                        @endforelse
-                    </ul>
-                </div>
+<x-container>
 
-                {{-- Recent users --}}
-                <div class="bg-white rounded shadow-sm">
-                    <div class="px-4 py-3 border-b"><h2 class="font-semibold">Recent Users</h2></div>
-                    <ul class="divide-y text-sm">
-                        @forelse ($recentUsers as $person)
-                            <li class="px-4 py-2 flex justify-between">
-                                <a class="text-[#3c8dbc] hover:underline" href="{{ route('people.show', $person) }}">{{ $person->name }}</a>
-                                <span class="text-gray-500">{{ $person->department?->name ?? '' }}</span>
-                            </li>
-                        @empty
-                            <li class="px-4 py-6 text-center text-gray-400">No users yet.</li>
-                        @endforelse
-                    </ul>
-                </div>
-            </div>
-
-            {{-- Alerts summary --}}
-            <div class="bg-white rounded shadow-sm p-4">
-                <h2 class="font-semibold mb-3">Expired / Low / Out Of Stock / Due for Audit</h2>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center text-sm">
-                    <a href="{{ route('licenses.index') }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-red-600">{{ $alerts['expired_licenses'] }}</div>Expired Licenses</a>
-                    <a href="{{ route('licenses.index') }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-yellow-600">{{ $alerts['expiring_licenses'] }}</div>Licenses Expiring in 30 Days</a>
-                    <div class="border rounded p-3"><div class="text-2xl font-bold text-yellow-600">{{ $alerts['low_accessories'] + $alerts['low_consumables'] + $alerts['low_components'] }}</div>Low Stock Items</div>
-                    <div class="border rounded p-3"><div class="text-2xl font-bold text-red-600">{{ $alerts['out_of_stock'] }}</div>Out Of Stock</div>
-                    <a href="{{ route('assets.index', ['audit_due' => 1]) }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-purple-600">{{ $alerts['audits_due'] }}</div>Due for Audit (30 days)</div>
-                    <a href="{{ route('calendar') }}" class="border rounded p-3 hover:bg-gray-50"><div class="text-2xl font-bold text-[#3c8dbc]">→</div>View Calendar</a>
-                </div>
-                @if ($upcomingAudits->count())
-                    <h3 class="font-semibold mt-4 mb-2 text-sm">Upcoming Audit Due</h3>
-                    <ul class="divide-y text-sm">
-                        @foreach ($upcomingAudits as $asset)
-                            <li class="py-2 flex justify-between"><a class="text-[#3c8dbc] hover:underline" href="{{ route('assets.show', $asset) }}">{{ $asset->asset_tag }} — {{ $asset->name }}</a><span class="text-gray-500">{{ $asset->next_audit_date?->format('M d, Y') }}</span></li>
-                        @endforeach
-                    </ul>
-                @endif
-            </div>
-
-            {{-- Asset acquisition by month --}}
-            <div class="bg-white rounded shadow-sm p-4">
-                <h2 class="font-semibold mb-3">Asset Acquisition by Month <span class="text-gray-400 text-xs font-normal">(count & purchase cost)</span></h2>
-                @forelse ($acquisition as $row)
-                    <div class="mb-2 text-sm">
-                        <div class="flex justify-between"><span>{{ $row['label'] }}</span><span class="font-semibold">{{ $row['count'] }} assets · ${{ number_format($row['cost'], 2) }}</span></div>
-                        <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#00a65a] rounded" style="width: {{ round($row['count'] / $maxAcquisition * 100) }}%"></div></div>
+    @if ($snipeSettings->dashboard_message != '')
+        <div class="row">
+            <div class="col-md-12">
+                <div class="box box-default">
+                    <div class="box-body">
+                        {!! Helper::parseEscapedMarkedown($snipeSettings->dashboard_message) !!}
                     </div>
-                @empty
-                    <p class="text-gray-400 text-sm">No purchase data.</p>
-                @endforelse
-            </div>
-
-            {{-- Breakdowns --}}
-            <div class="grid md:grid-cols-2 gap-6">
-                <div class="bg-white rounded shadow-sm p-4">
-                    <h2 class="font-semibold mb-3">Assets by Category</h2>
-                    @forelse ($assetsByCategory as $row)
-                        <div class="mb-2 text-sm">
-                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
-                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#3c8dbc] rounded" style="width: {{ round($row['count'] / $maxCategory * 100) }}%"></div></div>
-                        </div>
-                    @empty
-                        <p class="text-gray-400 text-sm">No data.</p>
-                    @endforelse
-                </div>
-                <div class="bg-white rounded shadow-sm p-4">
-                    <h2 class="font-semibold mb-3">Assets by Status</h2>
-                    @foreach ($assetsByStatus as $row)
-                        <div class="mb-2 text-sm">
-                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
-                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 rounded" style="width: {{ round($row['count'] / $maxStatus * 100) }}%; background-color: {{ $row['color'] }}"></div></div>
-                        </div>
-                    @endforeach
-                </div>
-                <div class="bg-white rounded shadow-sm p-4">
-                    <h2 class="font-semibold mb-3">Assets by Company</h2>
-                    @forelse ($assetsByCompany as $row)
-                        <div class="mb-2 text-sm">
-                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
-                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#f39c12] rounded" style="width: {{ round($row['count'] / $maxCompany * 100) }}%"></div></div>
-                        </div>
-                    @empty
-                        <p class="text-gray-400 text-sm">No data.</p>
-                    @endforelse
-                </div>
-                <div class="bg-white rounded shadow-sm p-4">
-                    <h2 class="font-semibold mb-3">Assets by Location</h2>
-                    @forelse ($assetsByLocation as $row)
-                        <div class="mb-2 text-sm">
-                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
-                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#605ca8] rounded" style="width: {{ round($row['count'] / $maxLocation * 100) }}%"></div></div>
-                        </div>
-                    @empty
-                        <p class="text-gray-400 text-sm">No data.</p>
-                    @endforelse
-                </div>
-                <div class="bg-white rounded shadow-sm p-4">
-                    <h2 class="font-semibold mb-3">Assets by Department <span class="text-gray-400 text-xs font-normal">(deployed to users)</span></h2>
-                    @forelse ($assetsByDepartment as $row)
-                        <div class="mb-2 text-sm">
-                            <div class="flex justify-between"><span>{{ $row['name'] }}</span><span class="font-semibold">{{ $row['count'] }}</span></div>
-                            <div class="h-2 bg-gray-200 rounded"><div class="h-2 bg-[#39cccc] rounded" style="width: {{ round($row['count'] / $maxDepartment * 100) }}%"></div></div>
-                        </div>
-                    @empty
-                        <p class="text-gray-400 text-sm">No deployed assets.</p>
-                    @endforelse
                 </div>
             </div>
         </div>
+    @endif
 
-        {{-- Recent activity --}}
-        <div class="bg-white rounded shadow-sm h-fit">
-            <div class="px-4 py-3 border-b flex justify-between items-center">
-                <h2 class="font-semibold">Recent Activity</h2>
-                <a href="{{ route('reports.activity') }}" class="text-sm text-[#3c8dbc] hover:underline">Full report</a>
-            </div>
-            <ul class="divide-y text-sm">
-                @forelse ($recentActivity as $log)
-                    <li class="px-4 py-3">
-                        <div>{{ $log->describe() }}</div>
-                        <div class="text-xs text-gray-400">{{ $log->created_at->diffForHumans() }} @if($log->note) · {{ $log->note }} @endif</div>
-                    </li>
-                @empty
-                    <li class="px-4 py-6 text-center text-gray-400">No activity yet.</li>
-                @endforelse
-            </ul>
-        </div>
-    </div>
-</x-app-layout>
+    {{-- Top-boxes summary + empty-inventory shortcut are admin-only.
+         Non-admins with view access to at least one HasCalendarEvents
+         adopter reach this dashboard (see DashboardController::index),
+         but the count boxes read as global inventory and the create-
+         first-thing shortcuts assume admin-shaped permissions. The
+         widget section below stays visible for everyone since each
+         widget component already gates itself with @can and Companyable-
+         scopes its queries. --}}
+    @if (auth()->user()->hasAccess('admin'))
+        <x-dashboard.top-boxes :counts="$counts" />
+    @endif
+
+    {{-- Empty-inventory shortcut is also admin-only. Non-admins take
+         the @else branch below and see the widget section, whose
+         queries Companyable-scope to what the caller can see. --}}
+    @if (auth()->user()->hasAccess('admin') && $counts['grand_total'] == 0)
+        <x-dashboard.empty-inventory-shortcut />
+    @else
+        <x-dashboard.index />
+    @endif
+
+    {{-- Adjust-quantity modal wiring for the low-stock widget's
+         inline replenish button. Same shared modal used on the
+         accessories / consumables / components index and view pages.
+         Included whenever the viewer can update any of the three item
+         types (one of those grants is what makes the button actually
+         appear in the widget). --}}
+    @if (Gate::allows('update', \App\Models\Consumable::class)
+         || Gate::allows('update', \App\Models\Accessory::class)
+         || Gate::allows('update', \App\Models\Component::class))
+        <x-modals.adjust-quantity/>
+    @endif
+
+</x-container>
+
+@stop
+
+@section('moar_scripts')
+@include ('partials.bootstrap-table', ['simple_view' => true, 'nopages' => true])
+
+        @can('canViewUsersAndCheckoutables')
+            {{-- Today widget for the dashboard. Reuses the main calendar
+                 bundle. Initializes into listUpcoming view (rolling 7
+                 days from today). No URL sync (widgets don't own the
+                 page URL), no filter buttons (too tight for the
+                 dashboard column), no toolbar (title suffices). Users
+                 who want to filter head over to the full /calendar
+                 page. Gate matches the widget component's own gate so
+                 the JS bundle loads for every viewer the component
+                 renders for, otherwise the widget div stays empty.
+                 See resources/views/blade/dashboard/today-calendar.blade.php. --}}
+            <script src="{{ url(mix('js/dist/snipeit-calendar.js')) }}" nonce="{{ csrf_token() }}"></script>
+            <script nonce="{{ csrf_token() }}">
+                document.addEventListener('DOMContentLoaded', function () {
+                    // Format list-view day-group labels. Compares the
+                    // group's date to today's local Y-M-D so the
+                    // "Today" / "Tomorrow" swap survives a browser
+                    // timezone that's east/west of UTC. Anything beyond
+                    // tomorrow falls back to FC's own locale-aware
+                    // default via arg.text.
+                    var upcomingDayFormat = function (arg) {
+                        var d = arg.date;
+                        var localYmd = d.year + '-' + String(d.month + 1).padStart(2, '0') + '-' + String(d.day).padStart(2, '0');
+                        var today = new Date();
+                        var todayYmd = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+                        var tomorrow = new Date(today.getTime() + 86400000);
+                        var tomorrowYmd = tomorrow.getFullYear() + '-' + String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0');
+                        if (localYmd === todayYmd) return '{{ trans('general.calendar_today') }}';
+                        if (localYmd === tomorrowYmd) return '{{ trans('general.calendar_tomorrow') }}';
+                        return arg.text;
+                    };
+
+                    window.snipeitCalendar.init('dashboard-today-calendar', {
+                        events: '{{ route('api.calendar.events') }}',
+                        // Rolling 7-day list starting today (not listWeek,
+                        // which starts on the week's Sunday/Monday and
+                        // would show yesterday on a Tuesday). Keeps the
+                        // widget useful when today itself is empty by
+                        // pulling in tomorrow through 6 days out.
+                        initialView: 'listUpcoming',
+                        views: {
+                            listUpcoming: {
+                                type: 'list',
+                                duration: {days: 7},
+                            },
+                        },
+                        // Left side gets the "Today" / "Tomorrow" /
+                        // weekday-default swap. Right side stays a full
+                        // human-readable date ("August 14, 2026") so
+                        // the viewer can see the actual calendar day
+                        // even when the left label is relative.
+                        listDayFormat: upcomingDayFormat,
+                        listDaySideFormat: {
+                            month: 'long',
+                            day: 'numeric',
+                            year: 'numeric',
+                        },
+                        headerToolbar: false,
+                        direction: '{{ \App\Helpers\Helper::determineLanguageDirection() }}',
+                        locale: '{{ str_replace('_', '-', app()->getLocale()) }}',
+                        urlState: false,
+                        limit: 10,
+                        onFetchMeta: function (meta) {
+                            var more = document.getElementById('dashboard-today-more');
+                            var link = document.getElementById('dashboard-today-more-link');
+                            if (!more || !link) {
+                                return;
+                            }
+                            if (meta.truncated) {
+                                var remaining = Math.max(0, meta.total - meta.returned);
+                                link.textContent = '{{ trans('general.calendar_upcoming_more') }}'.replace(':count', String(remaining));
+                                more.style.display = '';
+                            }
+                            else {
+                                more.style.display = 'none';
+                            }
+                        },
+                    });
+                });
+            </script>
+        @endcan
+@stop
+
+@push('js')
+
+
+        <script src="{{ url(mix('js/dist/Chart.min.js')) }}"></script>
+<script nonce="{{ csrf_token() }}">
+    // Theme-aware default text color for every Chart.js instance on
+    // this page. Without this the shipped Chart.js default (#666)
+    // reads as illegible on the dark-theme box background. Same
+    // isDark() + defaultFontColor pattern the reports page uses.
+    function isDark() {
+        return document.documentElement.getAttribute('data-theme') === 'dark';
+    }
+    Chart.defaults.global.defaultFontColor = isDark() ? '#cccccc' : '#666666';
+
+    // ---------------------------
+    // - ASSET STATUS CHART -
+    // ---------------------------
+      var pieChartCanvas = $("#statusPieChart").get(0).getContext("2d");
+      var pieChart = new Chart(pieChartCanvas);
+      var ctx = document.getElementById("statusPieChart");
+      var pieOptions = {
+              // `responsive` + `maintainAspectRatio` are top-level
+              // chart options in Chart.js, not legend options. Before
+              // this fix they were nested under `legend`, which
+              // Chart.js silently ignored, so the pie stayed at its
+              // canvas height="260" attribute and didn't fill its
+              // container. Setting maintainAspectRatio: false lets the
+              // pie fill both dimensions of the .chart-responsive
+              // wrapper the dashboard puts it in.
+              responsive: true,
+              maintainAspectRatio: false,
+              legend: {
+                  position: 'top',
+              },
+              tooltips: {
+                callbacks: {
+                    label: function(tooltipItem, data) {
+                        counts = data.datasets[0].data;
+                        total = 0;
+                        for(var i in counts) {
+                            total += counts[i];
+                        }
+                        prefix = data.labels[tooltipItem.index] || '';
+                        return prefix+" "+Math.round(counts[tooltipItem.index]/total*100)+"%";
+                    }
+                }
+              }
+          };
+
+      $.ajax({
+          type: 'GET',
+          url: '{{ (\App\Models\Setting::getSettings()->dash_chart_type == 'name') ? route('api.statuslabels.assets.byname') : route('api.statuslabels.assets.bytype') }}',
+          headers: {
+              "X-Requested-With": 'XMLHttpRequest',
+              "X-CSRF-TOKEN": $('meta[name="csrf-token"]').attr('content')
+          },
+          dataType: 'json',
+          success: function (data) {
+              var myPieChart = new Chart(ctx,{
+                  type   : 'pie',
+                  data   : data,
+                  options: pieOptions
+              });
+          },
+          error: function (data) {
+              // window.location.reload(true);
+          },
+      });
+        var last = document.getElementById('statusPieChart').clientWidth;
+        addEventListener('resize', function() {
+        var current = document.getElementById('statusPieChart').clientWidth;
+        if (current != last) location.reload();
+        last = current;
+    });
+</script>
+@endpush

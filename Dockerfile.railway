@@ -1,0 +1,28 @@
+# erpGEN deployment image for Railway — Snipe-IT v8.8.6 (AGPLv3, (c) Grokability)
+# The stock upstream Dockerfile (ubuntu + apache + supervisord) is kept untouched;
+# this slim image serves the app with PHP's built-in server on Railway's $PORT.
+FROM php:8.3-cli
+
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+        git unzip libpng-dev libjpeg-dev libfreetype6-dev libzip-dev libicu-dev \
+        libxml2-dev libonig-dev default-mysql-client ca-certificates \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" bcmath curl exif fileinfo gd intl mbstring pdo_mysql xml zip \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+COPY . /var/www/html
+
+RUN COMPOSER_CACHE_DIR=/dev/null composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader \
+    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache public/uploads storage/private_uploads \
+    && chmod -R 775 storage bootstrap/cache public/uploads \
+    && php -r "file_exists('.env') || copy('.env.example', '.env');"
+
+COPY docker/railway-entrypoint.sh /usr/local/bin/railway-entrypoint.sh
+RUN chmod +x /usr/local/bin/railway-entrypoint.sh
+
+ENV PHP_CLI_SERVER_WORKERS=4
+EXPOSE 8080
+CMD ["/usr/local/bin/railway-entrypoint.sh"]
