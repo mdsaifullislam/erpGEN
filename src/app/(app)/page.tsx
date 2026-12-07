@@ -1,37 +1,26 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
-import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/utils';
+import { getSettings } from '@/lib/settings';
+import { fmtDate, fmtDateTime } from '@/lib/utils';
+import { PieChart, DonutChart, CHART_PALETTE, type Slice } from '@/components/Chart';
+import PageHeader from '@/components/PageHeader';
 
 export const dynamic = 'force-dynamic';
 
-function BarList({ title, rows, href }: { title: string; rows: { label: string; count: number }[]; href?: string }) {
-  const max = Math.max(1, ...rows.map((r) => r.count));
-  return (
-    <div className="card">
-      <div className="card-header">{title}{href && <Link className="link text-sm font-normal" href={href}>View All</Link>}</div>
-      <div className="card-body space-y-2">
-        {rows.map((r) => (
-          <div key={r.label} className="flex items-center gap-2 text-sm">
-            <span className="w-36 truncate">{r.label}</span>
-            <div className="flex-1 bg-gray-100 rounded h-4">
-              <div className="bg-[#3c8dbc] h-4 rounded" style={{ width: `${(r.count / max) * 100}%` }} />
-            </div>
-            <span className="w-10 text-right font-medium">{r.count}</span>
-          </div>
-        ))}
-        {rows.length === 0 && <p className="text-sm text-gray-500">No data yet.</p>}
-      </div>
-    </div>
-  );
-}
+const DAY = 86400000;
 
 export default async function DashboardPage() {
   const now = new Date();
+  const settings = await getSettings();
+  const threshold = parseInt(settings.low_stock_threshold || '3', 10);
+
   const [
     totalAssets, totalLicenses, totalAccessories, totalConsumables, totalComponents, totalUsers,
-    recentLogs, recentAssets, recentLicenses, recentUsers,
-    assetsByCategoryRaw, assetsByStatus, assetsByCompany, assetsByLocation, usersByDept,
-    allAssetsForMonth, lowAccessories, lowConsumables, expiringLicenses, auditDue,
+    recentLogs, assetsByStatusRaw, statusLabels,
+    assetsAll, locationsAll, categoriesAll,
+    accessoriesAll, consumablesAll, componentsAll,
+    pendingAcceptances, pendingRequests, overdueAudits, overdueCheckins, overdueMaintenances,
+    licensesExpiringSoon, upcomingCheckins, upcomingLicenses, upcomingAudits,
   ] = await Promise.all([
     prisma.asset.count({ where: { deletedAt: null } }),
     prisma.license.count(),
@@ -40,167 +29,268 @@ export default async function DashboardPage() {
     prisma.component.count(),
     prisma.user.count({ where: { deletedAt: null } }),
     prisma.actionLog.findMany({ include: { user: true }, orderBy: { createdAt: 'desc' }, take: 10 }),
-    prisma.asset.findMany({ where: { deletedAt: null }, include: { model: { include: { category: true } }, status: true, assignedTo: true }, orderBy: { id: 'desc' }, take: 5 }),
-    prisma.license.findMany({ include: { licenseSeats: true }, orderBy: { id: 'desc' }, take: 4 }),
-    prisma.user.findMany({ where: { deletedAt: null }, orderBy: { id: 'desc' }, take: 5 }),
-    prisma.asset.findMany({ where: { deletedAt: null }, select: { model: { select: { category: { select: { name: true } } } } } }),
     prisma.asset.groupBy({ by: ['statusId'], where: { deletedAt: null }, _count: true }),
-    prisma.asset.groupBy({ by: ['companyId'], where: { deletedAt: null, companyId: { not: null } }, _count: true }),
-    prisma.asset.groupBy({ by: ['locationId'], where: { deletedAt: null, locationId: { not: null } }, _count: true }),
-    prisma.user.groupBy({ by: ['departmentId'], where: { deletedAt: null, departmentId: { not: null } }, _count: true }),
-    prisma.asset.findMany({ where: { deletedAt: null, purchaseDate: { not: null } }, select: { purchaseDate: true, purchaseCost: true } }),
-    prisma.accessory.findMany({ include: { checkouts: { where: { checkedInAt: null } } } }),
-    prisma.consumable.findMany({ where: { OR: [{ qty: 0 }, { qty: { lte: 3 } }] }, take: 6 }),
-    prisma.license.findMany({ where: { expirationDate: { not: null, lte: new Date(now.getTime() + 90 * 86400000) } }, orderBy: { expirationDate: 'asc' }, take: 5 }),
-    prisma.asset.findMany({ where: { deletedAt: null, nextAuditDate: { not: null, lte: new Date(now.getTime() + 60 * 86400000) } }, orderBy: { nextAuditDate: 'asc' }, take: 5 }),
+    prisma.statusLabel.findMany(),
+    prisma.asset.findMany({
+      where: { deletedAt: null },
+      select: {
+        id: true, purchaseDate: true,
+        model: { select: { categoryId: true, category: { select: { name: true } }, eolMonths: true } },
+        companyId: true, company: { select: { name: true } },
+        locationId: true, location: { select: { name: true } },
+      },
+    }),
+    prisma.location.findMany({
+      include: {
+        _count: { select: { assets: true, assetsAssigned: true, accessories: true, consumables: true, components: true, users: true } },
+      },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.category.findMany({
+      include: {
+        _count: { select: { licenses: true, accessories: true, consumables: true, components: true } },
+        models: { select: { _count: { select: { assets: true } } } },
+      },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.accessory.findMany({ include: { checkouts: { where: { checkedInAt: null }, select: { qty: true } } } }),
+    prisma.consumable.findMany(),
+    prisma.component.findMany({ include: { assets: { select: { qty: true } } } }),
+    prisma.checkoutAcceptance.count({ where: { acceptedAt: null, declinedAt: null } }),
+    prisma.assetRequest.count({ where: { status: 'pending' } }),
+    prisma.asset.count({ where: { deletedAt: null, nextAuditDate: { not: null, lt: now } } }),
+    prisma.asset.count({ where: { deletedAt: null, expectedCheckin: { not: null, lt: now }, assignedToId: { not: null } } }),
+    prisma.maintenance.count({ where: { completionDate: null, startDate: { not: null, lt: now } } }),
+    prisma.license.count({ where: { expirationDate: { not: null, gte: now, lte: new Date(now.getTime() + 30 * DAY) } } }),
+    prisma.asset.findMany({
+      where: { deletedAt: null, expectedCheckin: { not: null, gte: new Date(now.getTime() - DAY), lte: new Date(now.getTime() + 7 * DAY) }, assignedToId: { not: null } },
+      include: { assignedTo: true }, orderBy: { expectedCheckin: 'asc' }, take: 6,
+    }),
+    prisma.license.findMany({
+      where: { expirationDate: { not: null, gte: new Date(now.getTime() - DAY), lte: new Date(now.getTime() + 7 * DAY) } },
+      orderBy: { expirationDate: 'asc' }, take: 4,
+    }),
+    prisma.asset.findMany({
+      where: { deletedAt: null, nextAuditDate: { not: null, gte: new Date(now.getTime() - DAY), lte: new Date(now.getTime() + 7 * DAY) } },
+      orderBy: { nextAuditDate: 'asc' }, take: 4,
+    }),
   ]);
 
-  const statuses = await prisma.statusLabel.findMany();
-  const statusName = (id: number) => statuses.find((s) => s.id === id)?.name ?? `#${id}`;
-  const companies = await prisma.company.findMany();
-  const companyName = (id: number | null) => companies.find((c) => c.id === id)?.name ?? '—';
-  const locations = await prisma.location.findMany();
-  const locationName = (id: number | null) => locations.find((l) => l.id === id)?.name ?? '—';
-  const departments = await prisma.department.findMany();
-  const deptName = (id: number | null) => departments.find((d) => d.id === id)?.name ?? '—';
-
-  const catCounts = new Map<string, number>();
-  for (const a of assetsByCategoryRaw) {
-    const name = a.model.category?.name ?? 'Uncategorized';
-    catCounts.set(name, (catCounts.get(name) ?? 0) + 1);
-  }
-  const monthCounts = new Map<string, { count: number; cost: number }>();
-  for (const a of allAssetsForMonth) {
-    if (!a.purchaseDate) continue;
-    const key = a.purchaseDate.toISOString().slice(0, 7);
-    const cur = monthCounts.get(key) ?? { count: 0, cost: 0 };
-    cur.count += 1; cur.cost += a.purchaseCost ?? 0;
-    monthCounts.set(key, cur);
-  }
-  const monthRows = [...monthCounts.entries()].sort().slice(-8).map(([label, v]) => ({ label: `${label} (${v.count} · ${fmtMoney(v.cost)})`, count: v.count }));
-
   const tiles = [
-    { label: 'Total Assets', value: totalAssets, color: '#00c0ef', href: '/hardware' },
-    { label: 'Total Licenses', value: totalLicenses, color: '#00a65a', href: '/licenses' },
-    { label: 'Total Accessories', value: totalAccessories, color: '#f39c12', href: '/accessories' },
-    { label: 'Total Consumables', value: totalConsumables, color: '#dd4b39', href: '/consumables' },
-    { label: 'Total Components', value: totalComponents, color: '#605ca8', href: '/components' },
-    { label: 'Total Users', value: totalUsers, color: '#39cccc', href: '/people' },
+    { label: 'Assets', value: totalAssets, color: '#39cccc', icon: '💻', href: '/hardware' },
+    { label: 'Licenses', value: totalLicenses, color: '#d81b60', icon: '🔑', href: '/licenses' },
+    { label: 'Accessories', value: totalAccessories, color: '#ff851b', icon: '🖱️', href: '/accessories' },
+    { label: 'Consumables', value: totalConsumables, color: '#605ca8', icon: '🧴', href: '/consumables' },
+    { label: 'Components', value: totalComponents, color: '#f39c12', icon: '🧩', href: '/components' },
+    { label: 'People', value: totalUsers, color: '#3c8dbc', icon: '👥', href: '/people' },
   ];
+
+  const statusSlices: Slice[] = assetsByStatusRaw.map((g) => {
+    const s = statusLabels.find((x) => x.id === g.statusId);
+    return { label: s?.name ?? `#${g.statusId}`, value: g._count, color: s?.color ?? '#999' };
+  }).sort((a, b) => b.value - a.value);
+
+  const byCategory = new Map<string, number>();
+  const byCompany = new Map<string, number>();
+  const byLocation = new Map<string, number>();
+  let pastEol = 0;
+  for (const a of assetsAll) {
+    const cat = a.model.category?.name ?? 'Uncategorized';
+    byCategory.set(cat, (byCategory.get(cat) ?? 0) + 1);
+    const comp = a.company?.name ?? 'No Company';
+    byCompany.set(comp, (byCompany.get(comp) ?? 0) + 1);
+    const loc = a.location?.name ?? 'No Location';
+    byLocation.set(loc, (byLocation.get(loc) ?? 0) + 1);
+    if (a.purchaseDate && a.model.eolMonths) {
+      const eol = new Date(a.purchaseDate);
+      eol.setMonth(eol.getMonth() + a.model.eolMonths);
+      if (eol < now) pastEol++;
+    }
+  }
+  const toSlices = (m: Map<string, number>): Slice[] =>
+    [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([label, value], i) => ({ label, value, color: CHART_PALETTE[i % CHART_PALETTE.length] }));
+
+  const lowItems: { kind: string; id: number; name: string; remaining: number; href: string }[] = [];
+  for (const a of accessoriesAll) {
+    const remaining = a.qty - a.checkouts.reduce((s, c) => s + c.qty, 0);
+    if (remaining <= (a.minQty ?? threshold)) lowItems.push({ kind: 'Accessory', id: a.id, name: a.name, remaining, href: `/accessories/${a.id}` });
+  }
+  for (const c of consumablesAll) {
+    if (c.qty <= (c.minQty ?? threshold)) lowItems.push({ kind: 'Consumable', id: c.id, name: c.name, remaining: c.qty, href: `/consumables/${c.id}` });
+  }
+  for (const c of componentsAll) {
+    const remaining = c.qty - c.assets.reduce((s, x) => s + x.qty, 0);
+    if (remaining <= (c.minQty ?? threshold)) lowItems.push({ kind: 'Component', id: c.id, name: c.name, remaining, href: `/components/${c.id}` });
+  }
+
+  const attention: { label: string; count: number; href: string }[] = [
+    { label: 'Overdue Audits', count: overdueAudits, href: '/hardware/audit-due' },
+    { label: 'Overdue Checkins', count: overdueCheckins, href: '/hardware?filter=checkin-due' },
+    { label: 'Overdue Maintenances', count: overdueMaintenances, href: '/maintenances' },
+    { label: 'Pending Acceptances', count: pendingAcceptances, href: '/reports/unaccepted' },
+    { label: 'Pending Requests', count: pendingRequests, href: '/admin/requests' },
+    { label: 'Licenses Expiring Soon', count: licensesExpiringSoon, href: '/reports/expiring' },
+    { label: 'Assets Past EOL', count: pastEol, href: '/hardware?filter=past-eol' },
+  ];
+
+  const todayEvents: { date: Date; icon: string; text: string; href: string }[] = [
+    ...upcomingCheckins.map((a) => ({ date: a.expectedCheckin as Date, icon: '📥', text: `Checkin due: ${a.assetTag} — ${a.name} (${a.assignedTo?.name ?? ''})`, href: `/hardware/${a.id}` })),
+    ...upcomingLicenses.map((l) => ({ date: l.expirationDate as Date, icon: '🔑', text: `License expires: ${l.name}`, href: `/licenses/${l.id}` })),
+    ...upcomingAudits.map((a) => ({ date: a.nextAuditDate as Date, icon: '🔍', text: `Audit due: ${a.assetTag} — ${a.name}`, href: `/hardware/${a.id}` })),
+  ].sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, 10);
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-semibold text-gray-800">Dashboard</h1>
-        <span className="text-sm text-gray-500">Home / Dashboard</span>
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
+      <PageHeader title="Dashboard" />
+
+      {/* Top boxes — same order/colours as Snipe-IT */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-4">
         {tiles.map((t) => (
           <Link key={t.label} href={t.href} className="small-box" style={{ background: t.color }}>
-            <h3>{t.value}</h3>
-            <p>{t.label}</p>
+            <div className="inner">
+              <h3>{t.value.toLocaleString()}</h3>
+              <p>{t.label}</p>
+            </div>
+            <div className="icon" aria-hidden="true">{t.icon}</div>
+            <span className="small-box-footer">View All ➜</span>
           </Link>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-x-4">
+        {/* Recent Activity */}
+        <div className="card xl:col-span-2">
+          <div className="card-header">Recent Activity <Link className="link text-sm" href="/reports/activity">View All</Link></div>
+          <div className="overflow-x-auto">
+            <table className="table table-striped">
+              <thead><tr><th>Date</th><th>User</th><th>Action</th><th>Item</th><th>Target</th></tr></thead>
+              <tbody>
+                {recentLogs.map((l) => (
+                  <tr key={l.id}>
+                    <td className="whitespace-nowrap">{fmtDateTime(l.createdAt)}</td>
+                    <td>{l.user?.name ?? 'System'}</td>
+                    <td className="capitalize">{l.actionType}</td>
+                    <td>{l.itemType}: {l.itemLabel ?? '—'}</td>
+                    <td>{l.targetLabel ?? '—'}</td>
+                  </tr>
+                ))}
+                {recentLogs.length === 0 && <tr><td colSpan={5} className="text-center text-gray-500 py-4">No activity yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Today / upcoming */}
         <div className="card">
-          <div className="card-header">Recent Activity <Link className="link text-sm font-normal" href="/reports/activity">View All</Link></div>
-          <div className="card-body space-y-2 text-sm">
-            {recentLogs.map((l) => (
-              <div key={l.id} className="flex justify-between gap-3 border-b pb-1">
-                <span><strong>{l.user?.name ?? 'System'}</strong> {l.actionType} {l.itemType} {l.itemLabel ?? ''}{l.targetLabel ? ` → ${l.targetLabel}` : ''}</span>
-                <span className="text-gray-400 whitespace-nowrap">{fmtDateTime(l.createdAt)}</span>
+          <div className="card-header">Today <Link className="link text-sm" href="/calendar">Calendar</Link></div>
+          <div className="card-body text-sm space-y-2">
+            {todayEvents.map((e, i) => (
+              <div key={i} className="flex justify-between gap-2 border-b last:border-0 pb-1">
+                <Link className="link" href={e.href}>{e.icon} {e.text}</Link>
+                <span className="text-gray-400 whitespace-nowrap">{fmtDate(e.date)}</span>
               </div>
             ))}
-            {recentLogs.length === 0 && <p className="text-gray-500">No activity yet.</p>}
+            {todayEvents.length === 0 && <p className="text-gray-500">Nothing due in the next 7 days.</p>}
           </div>
-        </div>
-        <div className="card">
-          <div className="card-header">Recent Assets <Link className="link text-sm font-normal" href="/hardware">View All</Link></div>
-          <table className="table">
-            <thead><tr><th>Tag</th><th>Name</th><th>Category</th><th>Status</th><th>Cost</th><th>Checked Out To</th></tr></thead>
-            <tbody>
-              {recentAssets.map((a) => (
-                <tr key={a.id}>
-                  <td><Link className="link" href={`/hardware/${a.id}`}>{a.assetTag}</Link></td>
-                  <td>{a.name}</td>
-                  <td>{a.model.category?.name ?? '—'}</td>
-                  <td><span className="badge" style={{ background: a.status.color }}>{a.status.name}</span></td>
-                  <td>{fmtMoney(a.purchaseCost)}</td>
-                  <td>{a.assignedTo?.name ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-4">
-        <BarList title="Assets by Category" rows={[...catCounts.entries()].map(([label, count]) => ({ label, count }))} />
-        <BarList title="Assets by Status" rows={assetsByStatus.map((g) => ({ label: statusName(g.statusId), count: g._count }))} />
-        <BarList title="Assets by Company" rows={assetsByCompany.map((g) => ({ label: companyName(g.companyId), count: g._count }))} />
-        <BarList title="Assets by Location" rows={assetsByLocation.map((g) => ({ label: locationName(g.locationId), count: g._count }))} />
-        <BarList title="Users by Department" rows={usersByDept.map((g) => ({ label: deptName(g.departmentId), count: g._count }))} />
-        <BarList title="Asset Acquisition by Month" rows={monthRows} />
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4">
+        {/* Assets by Status pie */}
+        <div className="card">
+          <div className="card-header">Assets by Status</div>
+          <div className="card-body"><PieChart slices={statusSlices} /></div>
+        </div>
+
+        {/* Low Stock */}
+        <div className="card">
+          <div className="card-header">Low Stock</div>
+          <div className="overflow-x-auto">
+            <table className="table table-striped">
+              <thead><tr><th>Item</th><th>Type</th><th>Remaining</th></tr></thead>
+              <tbody>
+                {lowItems.slice(0, 8).map((i) => (
+                  <tr key={`${i.kind}-${i.id}`}>
+                    <td><Link className="link" href={i.href}>{i.name}</Link></td>
+                    <td>{i.kind}</td>
+                    <td><span className="badge bg-red-500">{i.remaining}</span></td>
+                  </tr>
+                ))}
+                {lowItems.length === 0 && <tr><td colSpan={3} className="text-center text-gray-500 py-4">Nothing is low on stock.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Needs Attention */}
+        <div className="card">
+          <div className="card-header">Needs Attention</div>
+          <div className="card-body text-sm space-y-2">
+            {attention.map((a) => (
+              <div key={a.label} className="flex justify-between items-center border-b last:border-0 pb-1">
+                <Link className="link" href={a.href}>{a.label}</Link>
+                <span className={`badge ${a.count > 0 ? 'bg-red-500' : 'bg-gray-400'}`}>{a.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+      {/* Chart row — doughnuts */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-4">
         <div className="card">
-          <div className="card-header">Expired / Low / Out of Stock</div>
-          <div className="card-body text-sm space-y-2">
-            {lowAccessories.map((a) => {
-              const remaining = a.qty - a.checkouts.reduce((s, c) => s + c.qty, 0);
-              if (remaining > (a.minQty ?? 3)) return null;
-              return <div key={`a${a.id}`} className="flex justify-between"><span>🖱️ {a.name}</span><span className="badge bg-red-500">{remaining} left</span></div>;
-            })}
-            {lowConsumables.map((c) => (
-              <div key={`c${c.id}`} className="flex justify-between"><span>🧴 {c.name}</span><span className="badge bg-red-500">{c.qty} left</span></div>
-            ))}
-            {expiringLicenses.map((l) => (
-              <div key={`l${l.id}`} className="flex justify-between"><span>🔑 {l.name}</span><span className="badge bg-yellow-500">exp {fmtDate(l.expirationDate)}</span></div>
-            ))}
-            <Link href="/hardware/audit-due" className="link block pt-1">View audit report →</Link>
-          </div>
+          <div className="card-header">Assets by Category</div>
+          <div className="card-body"><DonutChart slices={toSlices(byCategory)} /></div>
         </div>
         <div className="card">
-          <div className="card-header">Recent Licenses</div>
-          <div className="card-body text-sm space-y-2">
-            {recentLicenses.map((l) => {
-              const avail = l.seats - l.licenseSeats.filter((s) => s.assetId || s.assignedToId).length;
-              return (
-                <div key={l.id} className="flex justify-between">
-                  <Link className="link" href={`/licenses/${l.id}`}>{l.name}</Link>
-                  <span className="text-gray-500">{avail}/{l.seats} avail{l.expirationDate ? ` · exp ${fmtDate(l.expirationDate)}` : ''}</span>
-                </div>
-              );
-            })}
+          <div className="card-header">Assets by Company</div>
+          <div className="card-body"><DonutChart slices={toSlices(byCompany)} /></div>
+        </div>
+        <div className="card">
+          <div className="card-header">Assets by Location</div>
+          <div className="card-body"><DonutChart slices={toSlices(byLocation)} /></div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-4">
+        {/* Locations summary */}
+        <div className="card">
+          <div className="card-header">Locations</div>
+          <div className="overflow-x-auto">
+            <table className="table table-striped">
+              <thead><tr><th>Location</th><th>Assets</th><th>Assigned</th><th>Accessories</th><th>Consumables</th><th>Components</th><th>Users</th></tr></thead>
+              <tbody>
+                {locationsAll.map((l) => (
+                  <tr key={l.id}>
+                    <td><Link className="link" href={`/hardware?location=${l.id}`}>{l.name}</Link></td>
+                    <td>{l._count.assets}</td><td>{l._count.assetsAssigned}</td><td>{l._count.accessories}</td>
+                    <td>{l._count.consumables}</td><td>{l._count.components}</td><td>{l._count.users}</td>
+                  </tr>
+                ))}
+                {locationsAll.length === 0 && <tr><td colSpan={7} className="text-center text-gray-500 py-4">No locations yet.</td></tr>}
+              </tbody>
+            </table>
           </div>
         </div>
-        <div className="space-y-4">
-          <div className="card">
-            <div className="card-header">Upcoming Audit Due <Link className="link text-sm font-normal" href="/hardware/audit-due">View All</Link></div>
-            <div className="card-body text-sm space-y-2">
-              {auditDue.map((a) => (
-                <div key={a.id} className="flex justify-between">
-                  <Link className="link" href={`/hardware/${a.id}`}>{a.assetTag} — {a.name}</Link>
-                  <span className="text-gray-500">{fmtDate(a.nextAuditDate)}</span>
-                </div>
-              ))}
-              {auditDue.length === 0 && <p className="text-gray-500">No audits due soon.</p>}
-            </div>
-          </div>
-          <div className="card">
-            <div className="card-header">Recent Users <Link className="link text-sm font-normal" href="/people">View All</Link></div>
-            <div className="card-body text-sm space-y-2">
-              {recentUsers.map((u) => (
-                <div key={u.id} className="flex items-center gap-2">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#3c8dbc] text-white text-xs font-semibold">{u.name.charAt(0)}</span>
-                  <Link className="link" href={`/people/${u.id}`}>{u.name}</Link>
-                  <span className="text-gray-400">({u.username})</span>
-                </div>
-              ))}
-            </div>
+
+        {/* Categories summary */}
+        <div className="card">
+          <div className="card-header">Categories</div>
+          <div className="overflow-x-auto">
+            <table className="table table-striped">
+              <thead><tr><th>Category</th><th>Type</th><th>Assets</th><th>Accessories</th><th>Consumables</th><th>Components</th><th>Licenses</th></tr></thead>
+              <tbody>
+                {categoriesAll.map((c) => (
+                  <tr key={c.id}>
+                    <td>{c.name}</td>
+                    <td className="capitalize">{c.type}</td>
+                    <td>{c.models.reduce((s, m) => s + m._count.assets, 0)}</td>
+                    <td>{c._count.accessories}</td><td>{c._count.consumables}</td><td>{c._count.components}</td><td>{c._count.licenses}</td>
+                  </tr>
+                ))}
+                {categoriesAll.length === 0 && <tr><td colSpan={7} className="text-center text-gray-500 py-4">No categories yet.</td></tr>}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

@@ -12,6 +12,8 @@ const REPORTS = [
   { href: '/reports/accessories', icon: '🖱️', title: 'Accessory Report', desc: 'Checkouts per accessory' },
   { href: '/reports/maintenances', icon: '🛠️', title: 'Asset Maintenance Report', desc: 'Maintenance history and costs' },
   { href: '/reports/audit-log', icon: '🧾', title: 'Audit Log', desc: 'Audit actions and upcoming audit dates' },
+  { href: '/reports/expiring', icon: '⏰', title: 'Expiring Assets & Licenses', desc: 'Licenses and warranties expiring within 90 days' },
+  { href: '/reports/unaccepted', icon: '✍️', title: 'Unaccepted Assets', desc: 'Checkouts still waiting for user acceptance' },
 ];
 
 export default async function ReportsIndex() {

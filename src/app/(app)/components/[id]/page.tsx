@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
-import { deleteComponentAction, assignComponentAction, unassignComponentAction } from '@/lib/actions/modules';
+import { deleteComponentAction, assignComponentAction, unassignComponentAction, cloneComponentAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
 
@@ -25,6 +25,7 @@ export default async function ComponentDetail({ params }: { params: Promise<{ id
     <div>
       <PageHeader title={item.name}>
         <Link href={`/components/${item.id}/edit`} className="btn btn-primary">Edit</Link>
+        <form action={cloneComponentAction.bind(null, item.id)} className="inline"><button className="btn btn-default" type="submit">Clone</button></form>
         <form action={deleteComponentAction.bind(null, item.id)} className="inline"><DeleteButton /></form>
       </PageHeader>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">

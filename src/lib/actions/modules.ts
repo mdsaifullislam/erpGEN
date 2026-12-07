@@ -6,8 +6,10 @@ import { randomBytes, createHash } from 'crypto';
 import { prisma } from '../prisma';
 import { requirePermission, getCurrentUser, hashPassword } from '../auth';
 import { logAction } from '../log';
-import { setSetting } from '../settings';
+import { setSetting, getSettings } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
+import { notifyCheckout, notifyAcceptanceResult, fireWebhook, sendMail } from '../mail';
+import { getExpiringItems, formatAlertsSummary } from '../alerts';
 
 /* ---------------- Licenses ---------------- */
 
@@ -107,6 +109,7 @@ export async function checkoutSeatAction(seatId: number, formData: FormData) {
     const target = await prisma.user.findUnique({ where: { id: uid } });
     await prisma.licenseSeat.update({ where: { id: seatId }, data: { assignedToId: uid, assetId: null } });
     targetLabel = target?.name ?? null; targetType = 'User'; targetId = uid;
+    await notifyCheckout({ toEmail: target?.email ?? null, itemLabel: `License seat: ${seat.license.name}`, targetName: target?.name });
   }
   await logAction({ userId: user.id, actionType: 'checkout', itemType: 'License', itemId: seat.licenseId, itemLabel: seat.license.name, targetType, targetId, targetLabel });
   revalidatePath(`/licenses/${seat.licenseId}`);
@@ -185,6 +188,8 @@ export async function checkoutAccessoryAction(id: number, formData: FormData) {
   const target = await prisma.user.findUnique({ where: { id: uid } });
   await prisma.accessoryCheckout.create({ data: { accessoryId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } });
   await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Qty ${qty}` });
+  await notifyCheckout({ toEmail: target?.email ?? null, itemLabel: `${accessory.name} × ${qty}`, targetName: target?.name });
+  await fireWebhook('checkout', { itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target?.name, checkedOutBy: user.name });
   revalidatePath(`/accessories/${id}`);
   redirect(`/accessories/${id}`);
 }
@@ -575,6 +580,8 @@ export async function acceptItemAction(acceptanceId: number, formData: FormData)
   const signature = str(formData.get('signatureName'));
   await prisma.checkoutAcceptance.update({ where: { id: acceptanceId }, data: { acceptedAt: new Date(), signatureName: signature } });
   await logAction({ userId: me.id, actionType: 'accept', itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, note: signature ? `Signed: ${signature}` : null });
+  await notifyAcceptanceResult({ assetLabel: `${acc.asset.name} (${acc.asset.assetTag})`, userName: me.name, accepted: true });
+  await fireWebhook('accept', { itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, targetLabel: me.name });
   revalidatePath('/account/accept');
   redirect('/account/accept');
 }
@@ -592,6 +599,8 @@ export async function declineItemAction(acceptanceId: number) {
     data: { assignedToId: null, checkoutToType: null, expectedCheckin: null, lastCheckinAt: new Date(), statusId: ready?.id ?? acc.asset.statusId },
   });
   await logAction({ userId: me.id, actionType: 'decline', itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, note: 'Declined — auto checked in' });
+  await notifyAcceptanceResult({ assetLabel: `${acc.asset.name} (${acc.asset.assetTag})`, userName: me.name, accepted: false });
+  await fireWebhook('decline', { itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, targetLabel: me.name });
   revalidatePath('/account/accept');
   redirect('/account/accept');
 }
@@ -671,4 +680,74 @@ export async function revokeApiTokenAction(id: number) {
   await prisma.apiToken.deleteMany({ where: { id, userId: me.id } });
   revalidatePath('/account/api-tokens');
   redirect('/account/api-tokens');
+}
+
+/* ---------------- Expiration alerts ---------------- */
+
+export async function sendExpirationAlertsAction() {
+  const user = await requirePermission('settings.manage');
+  const settings = await getSettings();
+  const days = 30;
+  const data = await getExpiringItems(days);
+  const total = data.expiringLicenses.length + data.warrantyAssets.length + data.overdueAssets.length;
+  const sent = settings.alert_email
+    ? await sendMail({
+        to: settings.alert_email,
+        subject: `erpGEN alerts: ${total} expiring / overdue item(s)`,
+        text: formatAlertsSummary(data, days),
+      })
+    : false;
+  await logAction({
+    userId: user.id, actionType: 'update', itemType: 'Setting', itemLabel: 'Expiration alerts',
+    note: `${total} item(s); email ${sent ? 'sent' : 'not sent (SMTP not configured or no alert email)'} to ${settings.alert_email ?? '—'}`,
+  });
+  revalidatePath('/admin/alerts');
+  redirect(`/admin/alerts?sent=${sent ? '1' : '0'}&total=${total}`);
+}
+
+/* ---------------- Clones ---------------- */
+
+export async function cloneLicenseAction(id: number) {
+  const user = await requirePermission('licenses.create');
+  const src = await prisma.license.findUnique({ where: { id } });
+  if (!src) throw new Error('Not found');
+  const { id: _omit, createdAt: _c, updatedAt: _u, ...data } = src;
+  const copy = await prisma.license.create({ data: { ...data, name: `${src.name} (Copy)` } });
+  await prisma.licenseSeat.createMany({ data: Array.from({ length: copy.seats }, () => ({ licenseId: copy.id })) });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'License', itemId: copy.id, itemLabel: copy.name, note: `Cloned from #${id}` });
+  revalidatePath('/licenses');
+  redirect(`/licenses/${copy.id}`);
+}
+
+export async function cloneAccessoryAction(id: number) {
+  const user = await requirePermission('accessories.create');
+  const src = await prisma.accessory.findUnique({ where: { id } });
+  if (!src) throw new Error('Not found');
+  const { id: _omit, createdAt: _c, updatedAt: _u, ...data } = src;
+  const copy = await prisma.accessory.create({ data: { ...data, name: `${src.name} (Copy)` } });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Accessory', itemId: copy.id, itemLabel: copy.name, note: `Cloned from #${id}` });
+  revalidatePath('/accessories');
+  redirect(`/accessories/${copy.id}`);
+}
+
+export async function cloneComponentAction(id: number) {
+  const user = await requirePermission('components.create');
+  const src = await prisma.component.findUnique({ where: { id } });
+  if (!src) throw new Error('Not found');
+  const { id: _omit, createdAt: _c, updatedAt: _u, ...data } = src;
+  const copy = await prisma.component.create({ data: { ...data, name: `${src.name} (Copy)`, serial: null } });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Component', itemId: copy.id, itemLabel: copy.name, note: `Cloned from #${id}` });
+  revalidatePath('/components');
+  redirect(`/components/${copy.id}`);
+}
+
+export async function cloneConsumableAction(id: number) {
+  const user = await requirePermission('consumables.create');
+  const src = await prisma.consumable.findUnique({ where: { id } });
+  if (!src) throw new Error('Not found');
+  const { id: _omit, createdAt: _c, updatedAt: _u, ...data } = src;
+  const copy = await prisma.consumable.create({ data: { ...data, name: `${src.name} (Copy)` } });
+  await logAction({ userId: user.id, actionType: 'create', itemType: 'Consumable', itemId: copy.id, itemLabel: copy.name, note: `Cloned from #${id}` });
+  revalidatePath('/consumables');
+  redirect(`/consumables/${copy.id}`);
 }

@@ -15,6 +15,7 @@ export default async function AdminHubPage({ searchParams }: { searchParams: Pro
     { href: '/account/api-tokens', icon: '🔑', title: 'OAuth & API', description: 'Personal API tokens' },
     { href: '/reports/audit-log', icon: '🧾', title: 'Audit Log', description: 'Full activity log' },
     { href: '/admin/requests', icon: '📨', title: 'Pending Requests', description: 'User checkout requests' },
+    { href: '/admin/alerts', icon: '⏰', title: 'Expiration Alerts', description: 'Expiring licenses/warranties, overdue checkins — email the summary' },
   ];
   return (
     <div>

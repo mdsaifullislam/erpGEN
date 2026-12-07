@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/utils';
-import { deleteConsumableAction, checkoutConsumableAction } from '@/lib/actions/modules';
+import { deleteConsumableAction, checkoutConsumableAction, cloneConsumableAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
 
@@ -23,6 +23,7 @@ export default async function ConsumableDetail({ params }: { params: Promise<{ i
     <div>
       <PageHeader title={item.name}>
         <Link href={`/consumables/${item.id}/edit`} className="btn btn-primary">Edit</Link>
+        <form action={cloneConsumableAction.bind(null, item.id)} className="inline"><button className="btn btn-default" type="submit">Clone</button></form>
         <form action={deleteConsumableAction.bind(null, item.id)} className="inline"><DeleteButton /></form>
       </PageHeader>
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">

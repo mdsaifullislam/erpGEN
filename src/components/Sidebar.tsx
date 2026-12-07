@@ -15,6 +15,7 @@ export default function Sidebar({
 }) {
   const badge = (n: number) =>
     n > 0 ? <span className="ml-auto bg-[#3c8dbc] text-white text-[11px] rounded-full px-2 py-0.5">{n}</span> : null;
+  const sub = 'sidebar-link text-[13px] !pl-9';
 
   return (
     <aside className="w-56 shrink-0 bg-[#222d32] min-h-full hidden lg:block">
@@ -22,55 +23,78 @@ export default function Sidebar({
         <Link href="/" className="sidebar-link">📊 Dashboard</Link>
         <details open>
           <summary className="sidebar-link cursor-pointer list-none">💻 Assets {badge(assetCount)}</summary>
-          <div className="ml-4">
-            <Link href="/hardware" className="sidebar-link text-[13px]">List All</Link>
-            <Link href="/hardware?filter=deployed" className="sidebar-link text-[13px]">Deployed</Link>
-            <Link href="/hardware?filter=ready" className="sidebar-link text-[13px]">Ready to Deploy</Link>
-            <Link href="/hardware?filter=pending" className="sidebar-link text-[13px]">Pending</Link>
-            <Link href="/hardware?filter=archived" className="sidebar-link text-[13px]">Archived</Link>
-            <Link href="/hardware?filter=deleted" className="sidebar-link text-[13px]">Deleted</Link>
-            <Link href="/hardware/audit-due" className="sidebar-link text-[13px]">Audit Due</Link>
+          <div>
+            <Link href="/hardware" className={sub}>List All</Link>
+            <Link href="/hardware?filter=deployed" className={sub}>Deployed</Link>
+            <Link href="/hardware?filter=ready" className={sub}>Ready to Deploy</Link>
+            <Link href="/hardware?filter=pending" className={sub}>Pending</Link>
+            <Link href="/hardware?filter=undeployable" className={sub}>Un-deployable</Link>
+            <Link href="/hardware?filter=archived" className={sub}>Archived</Link>
+            <Link href="/hardware/audit-due" className={sub}>Due for Audit</Link>
+            <Link href="/hardware?filter=checkin-due" className={sub}>Due for Checkin</Link>
+            <Link href="/hardware?filter=past-eol" className={sub}>Past EOL</Link>
+            <Link href="/hardware?filter=requestable" className={sub}>Requestable</Link>
+            <Link href="/hardware?filter=deleted" className={sub}>Deleted</Link>
           </div>
         </details>
-        <Link href="/maintenances" className="sidebar-link">🛠️ Maintenances</Link>
+        <details>
+          <summary className="sidebar-link cursor-pointer list-none">🛠️ Maintenances</summary>
+          <div>
+            <Link href="/maintenances" className={sub}>List All</Link>
+            <Link href="/maintenances/new" className={sub}>Create New</Link>
+          </div>
+        </details>
         <Link href="/licenses" className="sidebar-link">🔑 Licenses</Link>
         <Link href="/accessories" className="sidebar-link">🖱️ Accessories</Link>
         <Link href="/consumables" className="sidebar-link">🧴 Consumables</Link>
         <Link href="/components" className="sidebar-link">🧩 Components</Link>
         <Link href="/kits" className="sidebar-link">📦 Predefined Kits</Link>
-        <Link href="/people" className="sidebar-link">👥 People</Link>
+        <details>
+          <summary className="sidebar-link cursor-pointer list-none">👥 People</summary>
+          <div>
+            <Link href="/people" className={sub}>List All</Link>
+            <Link href="/people?filter=superusers" className={sub}>Superusers</Link>
+            <Link href="/people?filter=admins" className={sub}>Admin Users</Link>
+            <Link href="/people?filter=enabled" className={sub}>Login Enabled</Link>
+            <Link href="/people?filter=disabled" className={sub}>Login Disabled</Link>
+            <Link href="/people?filter=deleted" className={sub}>Deleted Users</Link>
+          </div>
+        </details>
         <Link href="/calendar" className="sidebar-link">📅 Calendar</Link>
         <Link href="/import" className="sidebar-link">📥 Import</Link>
         <details>
           <summary className="sidebar-link cursor-pointer list-none">⚙️ Settings</summary>
-          <div className="ml-4">
-            <Link href="/settings/models" className="sidebar-link text-[13px]">Asset Models</Link>
-            <Link href="/settings/categories" className="sidebar-link text-[13px]">Categories</Link>
-            <Link href="/settings/manufacturers" className="sidebar-link text-[13px]">Manufacturers</Link>
-            <Link href="/settings/suppliers" className="sidebar-link text-[13px]">Suppliers</Link>
-            <Link href="/settings/locations" className="sidebar-link text-[13px]">Locations</Link>
-            <Link href="/settings/companies" className="sidebar-link text-[13px]">Companies</Link>
-            <Link href="/settings/departments" className="sidebar-link text-[13px]">Departments</Link>
-            <Link href="/settings/status-labels" className="sidebar-link text-[13px]">Status Labels</Link>
-            <Link href="/settings/depreciations" className="sidebar-link text-[13px]">Depreciations</Link>
-            <Link href="/settings/fieldsets" className="sidebar-link text-[13px]">Custom Fieldsets</Link>
-            <Link href="/settings/custom-fields" className="sidebar-link text-[13px]">Custom Fields</Link>
-            <Link href="/settings/maintenance-types" className="sidebar-link text-[13px]">Maintenance Types</Link>
-            <Link href="/settings/groups" className="sidebar-link text-[13px]">Groups</Link>
-            <Link href="/admin" className="sidebar-link text-[13px]">Admin Settings</Link>
+          <div>
+            <Link href="/settings/status-labels" className={sub}>Status Labels</Link>
+            <Link href="/settings/models" className={sub}>Asset Models</Link>
+            <Link href="/settings/categories" className={sub}>Categories</Link>
+            <Link href="/settings/manufacturers" className={sub}>Manufacturers</Link>
+            <Link href="/settings/suppliers" className={sub}>Suppliers</Link>
+            <Link href="/settings/departments" className={sub}>Departments</Link>
+            <Link href="/settings/locations" className={sub}>Locations</Link>
+            <Link href="/settings/companies" className={sub}>Companies</Link>
+            <Link href="/settings/depreciations" className={sub}>Depreciation</Link>
+            <Link href="/settings/fieldsets" className={sub}>Custom Fieldsets</Link>
+            <Link href="/settings/custom-fields" className={sub}>Custom Fields</Link>
+            <Link href="/settings/maintenance-types" className={sub}>Maintenance Types</Link>
+            <Link href="/settings/groups" className={sub}>Groups</Link>
+            <Link href="/api/admin/backup" className={sub}>Backups</Link>
+            <Link href="/admin" className={sub}>Admin Settings</Link>
           </div>
         </details>
         <details>
           <summary className="sidebar-link cursor-pointer list-none">📈 Reports</summary>
-          <div className="ml-4">
-            <Link href="/reports" className="sidebar-link text-[13px]">All Reports</Link>
-            <Link href="/reports/activity" className="sidebar-link text-[13px]">Activity Report</Link>
-            <Link href="/reports/custom" className="sidebar-link text-[13px]">Custom Asset Report</Link>
-            <Link href="/reports/depreciation" className="sidebar-link text-[13px]">Depreciation Report</Link>
-            <Link href="/reports/licenses" className="sidebar-link text-[13px]">License Report</Link>
-            <Link href="/reports/accessories" className="sidebar-link text-[13px]">Accessory Report</Link>
-            <Link href="/reports/maintenances" className="sidebar-link text-[13px]">Maintenance Report</Link>
-            <Link href="/reports/audit-log" className="sidebar-link text-[13px]">Audit Log</Link>
+          <div>
+            <Link href="/reports" className={sub}>List All</Link>
+            <Link href="/reports/activity" className={sub}>Activity Report</Link>
+            <Link href="/reports/custom" className={sub}>Custom Asset Report</Link>
+            <Link href="/reports/depreciation" className={sub}>Depreciation Report</Link>
+            <Link href="/reports/licenses" className={sub}>License Report</Link>
+            <Link href="/reports/accessories" className={sub}>Accessory Report</Link>
+            <Link href="/reports/maintenances" className={sub}>Asset Maintenance Report</Link>
+            <Link href="/reports/audit-log" className={sub}>Audit Log</Link>
+            <Link href="/reports/expiring" className={sub}>Expiring Assets/Licenses</Link>
+            <Link href="/reports/unaccepted" className={sub}>Unaccepted Items</Link>
           </div>
         </details>
         <Link href="/admin/requests" className="sidebar-link">📨 Pending Requests {badge(pendingRequests)}</Link>

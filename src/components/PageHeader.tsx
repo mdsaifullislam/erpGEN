@@ -1,11 +1,18 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-export default function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+export default function PageHeader({ title, breadcrumb, children }: { title: string; breadcrumb?: string; children?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-      <h1 className="text-2xl font-semibold text-gray-800">{title}</h1>
-      <div className="flex gap-2 flex-wrap">{children}</div>
+    <div className="mb-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h1 className="text-2xl font-medium text-gray-800">{title}</h1>
+        <div className="flex gap-2 flex-wrap">{children}</div>
+      </div>
+      <div className="text-[13px] text-gray-500 mt-1 flex items-center gap-1">
+        <Link href="/" className="hover:text-[#3c8dbc]">🏠 Home</Link>
+        <span className="text-gray-400">/</span>
+        <span>{breadcrumb ?? title}</span>
+      </div>
     </div>
   );
 }

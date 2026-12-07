@@ -95,6 +95,10 @@ export async function importUsersAction(formData: FormData) {
       const loc = r.location
         ? (await prisma.location.findFirst({ where: { name: r.location } })) ?? (await prisma.location.create({ data: { name: r.location } }))
         : null;
+      const company = r.company ? await findOrCreate('company', r.company) : null;
+      const manager = r.manager_username
+        ? await prisma.user.findFirst({ where: { username: r.manager_username } })
+        : null;
       const createdUser = await prisma.user.create({
         data: {
           name: r.name || r.full_name || username,
@@ -107,6 +111,8 @@ export async function importUsersAction(formData: FormData) {
           employeeNum: r.employee_num || null,
           departmentId: dept?.id ?? null,
           locationId: loc?.id ?? null,
+          companyId: company?.id ?? null,
+          managerId: manager?.id ?? null,
         },
       });
       await logAction({ userId: user.id, actionType: 'create', itemType: 'User', itemId: createdUser.id, itemLabel: createdUser.name, note: 'CSV import' });

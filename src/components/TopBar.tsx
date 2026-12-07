@@ -22,12 +22,14 @@ export default function TopBar({
   siteName,
   userName,
   userRole,
+  userId,
   lowItems,
   logoutAction,
 }: {
   siteName: string;
   userName: string;
   userRole: string;
+  userId: number;
   lowItems: LowItem[];
   logoutAction: () => Promise<void>;
 }) {
@@ -40,6 +42,14 @@ export default function TopBar({
       <Link href="/" className="font-bold text-lg tracking-tight whitespace-nowrap">
         {siteName}
       </Link>
+      <nav className="hidden xl:flex items-center gap-1 ml-2 text-[15px]">
+        <Link href="/hardware" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Assets">💻</Link>
+        <Link href="/licenses" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Licenses">🔑</Link>
+        <Link href="/accessories" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Accessories">🖱️</Link>
+        <Link href="/consumables" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Consumables">🧴</Link>
+        <Link href="/components" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Components">🧩</Link>
+        <Link href="/people" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Users">👥</Link>
+      </nav>
       <form action="/hardware" method="get" className="hidden md:flex items-center ml-2">
         <input name="tag" placeholder="Lookup by Asset Tag" className="h-9 px-3 rounded-l text-sm text-gray-800 w-52 focus:outline-none" />
         <button className="h-9 px-3 bg-[#367fa9] rounded-r text-sm" type="submit">Search</button>
@@ -52,15 +62,12 @@ export default function TopBar({
         {create.open && (
           <div className="absolute right-0 mt-1 w-52 bg-white text-gray-800 rounded shadow-lg py-1 text-sm z-50">
             {[
-              ['/hardware/new', 'Asset'],
-              ['/licenses/new', 'License'],
-              ['/accessories/new', 'Accessory'],
-              ['/consumables/new', 'Consumable'],
-              ['/components/new', 'Component'],
-              ['/kits/new', 'Predefined Kit'],
-              ['/people/new', 'User'],
-              ['/maintenances/new', 'Maintenance'],
-              ['/import', 'Import'],
+              ['/hardware/new', '💻 Asset'],
+              ['/licenses/new', '🔑 License'],
+              ['/accessories/new', '🖱️ Accessory'],
+              ['/consumables/new', '🧴 Consumable'],
+              ['/components/new', '🧩 Component'],
+              ['/people/new', '👤 User'],
             ].map(([href, label]) => (
               <Link key={href} href={href} className="block px-4 py-2 hover:bg-gray-100" onClick={() => create.setOpen(false)}>
                 {label}
@@ -105,11 +112,11 @@ export default function TopBar({
         {userMenu.open && (
           <div className="absolute right-0 mt-1 w-56 bg-white text-gray-800 rounded shadow-lg py-1 text-sm z-50">
             <div className="px-4 py-2 border-b text-gray-500">{userName} ({userRole})</div>
-            <Link href="/account/requestable" className="block px-4 py-2 hover:bg-gray-100">Requestable Items</Link>
-            <Link href="/account/requests" className="block px-4 py-2 hover:bg-gray-100">My Requests</Link>
+            <Link href={`/people/${userId}`} className="block px-4 py-2 hover:bg-gray-100">View Assets</Link>
+            <Link href="/account/requests" className="block px-4 py-2 hover:bg-gray-100">Requested Assets</Link>
             <Link href="/account/accept" className="block px-4 py-2 hover:bg-gray-100">Accept Items</Link>
+            <Link href="/account/profile" className="block px-4 py-2 hover:bg-gray-100">Edit Profile</Link>
             <Link href="/account/api-tokens" className="block px-4 py-2 hover:bg-gray-100">Manage API Keys</Link>
-            <Link href="/people" className="block px-4 py-2 hover:bg-gray-100">Edit Profile (People)</Link>
             <form action={logoutAction}>
               <button type="submit" className="block w-full text-left px-4 py-2 hover:bg-gray-100">Logout</button>
             </form>

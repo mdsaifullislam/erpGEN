@@ -8,8 +8,10 @@ import DeleteButton from '@/components/DeleteButton';
 
 export const dynamic = 'force-dynamic';
 
-export default async function PersonDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function PersonDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { id } = await params;
+  const { tab: tabParam } = await searchParams;
+  const tab = ['assets', 'licenses', 'accessories', 'consumables', 'history'].includes(tabParam ?? '') ? (tabParam as string) : 'assets';
   const user = await prisma.user.findUnique({
     where: { id: parseInt(id, 10) },
     include: {
@@ -22,6 +24,9 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
     },
   });
   if (!user) notFound();
+  const logs = tab === 'history'
+    ? await prisma.actionLog.findMany({ where: { OR: [{ userId: user.id }, { targetType: 'User', targetId: user.id }] }, include: { user: true }, orderBy: { createdAt: 'desc' }, take: 50 })
+    : [];
   return (
     <div>
       <PageHeader title={user.name}>
@@ -51,46 +56,97 @@ export default async function PersonDetail({ params }: { params: Promise<{ id: s
             <div className="flex justify-between"><span className="text-gray-500">Created</span>{fmtDate(user.createdAt)}</div>
           </div>
         </div>
-        <div className="xl:col-span-2 space-y-4">
-          <div className="card">
-            <div className="card-header">Checked Out Assets ({user.assetsAssigned.length})</div>
-            <table className="table">
-              <thead><tr><th>Tag</th><th>Name</th><th>Model</th><th>Status</th><th>Expected Checkin</th></tr></thead>
-              <tbody>
-                {user.assetsAssigned.map((a) => (
-                  <tr key={a.id}>
-                    <td><Link className="link" href={`/hardware/${a.id}`}>{a.assetTag}</Link></td>
-                    <td>{a.name}</td><td>{a.model.name}</td>
-                    <td><span className="badge" style={{ background: a.status.color }}>{a.status.name}</span></td>
-                    <td>{fmtDate(a.expectedCheckin)}</td>
-                  </tr>
-                ))}
-                {user.assetsAssigned.length === 0 && <tr><td colSpan={5} className="text-center text-gray-500 py-4">No assets checked out.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="card">
-              <div className="card-header">Licenses ({user.seatsAssigned.length})</div>
-              <div className="card-body text-sm space-y-1">
-                {user.seatsAssigned.map((s) => <div key={s.id}>{s.license.name}</div>)}
-                {user.seatsAssigned.length === 0 && <p className="text-gray-500">None</p>}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-header">Accessories ({user.accessoryCheckouts.length})</div>
-              <div className="card-body text-sm space-y-1">
-                {user.accessoryCheckouts.map((c) => <div key={c.id}>{c.accessory.name} × {c.qty}</div>)}
-                {user.accessoryCheckouts.length === 0 && <p className="text-gray-500">None</p>}
-              </div>
-            </div>
-            <div className="card">
-              <div className="card-header">Consumables ({user.consumableAssignments.length})</div>
-              <div className="card-body text-sm space-y-1">
-                {user.consumableAssignments.map((c) => <div key={c.id}>{c.consumable.name} × {c.qty}</div>)}
-                {user.consumableAssignments.length === 0 && <p className="text-gray-500">None</p>}
-              </div>
-            </div>
+        <div className="xl:col-span-2">
+          <nav className="tabs-nav">
+            {[
+              ['assets', 'Assets', user.assetsAssigned.length],
+              ['licenses', 'Licenses', user.seatsAssigned.length],
+              ['accessories', 'Accessories', user.accessoryCheckouts.length],
+              ['consumables', 'Consumables', user.consumableAssignments.length],
+              ['history', 'History', 0],
+            ].map(([key, label, count]) => (
+              <Link key={key as string} href={`/people/${user.id}?tab=${key}`} className={tab === key ? 'active' : ''}>
+                {label as string}{(count as number) > 0 ? <span className="count">{count as number}</span> : null}
+              </Link>
+            ))}
+          </nav>
+          <div className="card !border-t-0 rounded-t-none">
+            {tab === 'assets' && (
+              <table className="table table-striped">
+                <thead><tr><th>Tag</th><th>Name</th><th>Model</th><th>Status</th><th>Expected Checkin</th><th></th></tr></thead>
+                <tbody>
+                  {user.assetsAssigned.map((a) => (
+                    <tr key={a.id}>
+                      <td><Link className="link" href={`/hardware/${a.id}`}>{a.assetTag}</Link></td>
+                      <td>{a.name}</td><td>{a.model.name}</td>
+                      <td><span className="badge" style={{ background: a.status.color }}>{a.status.name}</span></td>
+                      <td>{fmtDate(a.expectedCheckin)}</td>
+                      <td><Link href={`/hardware/${a.id}/checkin`} className="btn btn-success btn-sm">Checkin</Link></td>
+                    </tr>
+                  ))}
+                  {user.assetsAssigned.length === 0 && <tr><td colSpan={6} className="text-center text-gray-500 py-4">No assets checked out.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {tab === 'licenses' && (
+              <table className="table table-striped">
+                <thead><tr><th>License</th><th>Product Key</th><th>Expires</th></tr></thead>
+                <tbody>
+                  {user.seatsAssigned.map((s) => (
+                    <tr key={s.id}>
+                      <td><Link className="link" href={`/licenses/${s.licenseId}`}>{s.license.name}</Link></td>
+                      <td className="font-mono text-xs">{s.license.productKey ?? '—'}</td>
+                      <td>{fmtDate(s.license.expirationDate)}</td>
+                    </tr>
+                  ))}
+                  {user.seatsAssigned.length === 0 && <tr><td colSpan={3} className="text-center text-gray-500 py-4">No licenses checked out.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {tab === 'accessories' && (
+              <table className="table table-striped">
+                <thead><tr><th>Accessory</th><th>Qty</th><th>Checked Out</th></tr></thead>
+                <tbody>
+                  {user.accessoryCheckouts.map((c) => (
+                    <tr key={c.id}>
+                      <td><Link className="link" href={`/accessories/${c.accessoryId}`}>{c.accessory.name}</Link></td>
+                      <td>{c.qty}</td><td>{fmtDate(c.checkedOutAt)}</td>
+                    </tr>
+                  ))}
+                  {user.accessoryCheckouts.length === 0 && <tr><td colSpan={3} className="text-center text-gray-500 py-4">No accessories checked out.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {tab === 'consumables' && (
+              <table className="table table-striped">
+                <thead><tr><th>Consumable</th><th>Qty</th><th>Date</th></tr></thead>
+                <tbody>
+                  {user.consumableAssignments.map((c) => (
+                    <tr key={c.id}>
+                      <td><Link className="link" href={`/consumables/${c.consumableId}`}>{c.consumable.name}</Link></td>
+                      <td>{c.qty}</td><td>{fmtDate(c.createdAt)}</td>
+                    </tr>
+                  ))}
+                  {user.consumableAssignments.length === 0 && <tr><td colSpan={3} className="text-center text-gray-500 py-4">No consumables assigned.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {tab === 'history' && (
+              <table className="table table-striped">
+                <thead><tr><th>Date</th><th>Admin</th><th>Action</th><th>Item</th></tr></thead>
+                <tbody>
+                  {logs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="whitespace-nowrap">{fmtDate(l.createdAt)}</td>
+                      <td>{l.user?.name ?? 'System'}</td>
+                      <td className="capitalize">{l.actionType}</td>
+                      <td>{l.itemType}: {l.itemLabel ?? '—'}</td>
+                    </tr>
+                  ))}
+                  {logs.length === 0 && <tr><td colSpan={4} className="text-center text-gray-500 py-4">No history.</td></tr>}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
       </div>

@@ -1,4 +1,4 @@
-export interface AdminField { key: string; label: string; type: 'text' | 'textarea' | 'checkbox' | 'select' | 'number'; options?: string[] }
+export interface AdminField { key: string; label: string; type: 'text' | 'textarea' | 'checkbox' | 'select' | 'number' | 'password'; options?: string[] }
 export interface AdminSection { slug: string; title: string; icon: string; description: string; fields: AdminField[] }
 
 export const ADMIN_SECTIONS: AdminSection[] = [
@@ -37,13 +37,21 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     ],
   },
   {
-    slug: 'notifications', title: 'Notifications', icon: '✉️', description: 'Email alerts & audit settings',
+    slug: 'notifications', title: 'Notifications', icon: '✉️', description: 'Email alerts, SMTP server & webhook',
     fields: [
       { key: 'alert_email', label: 'Alert Email', type: 'text' },
       { key: 'checkout_notification', label: 'Email on checkout', type: 'checkbox' },
       { key: 'checkin_notification', label: 'Email on checkin', type: 'checkbox' },
       { key: 'audit_notification', label: 'Email on audit', type: 'checkbox' },
       { key: 'low_stock_notification', label: 'Low stock alerts', type: 'checkbox' },
+      { key: 'smtp_host', label: 'SMTP Host (or set SMTP_HOST env var)', type: 'text' },
+      { key: 'smtp_port', label: 'SMTP Port', type: 'number' },
+      { key: 'smtp_user', label: 'SMTP Username', type: 'text' },
+      { key: 'smtp_pass', label: 'SMTP Password', type: 'password' },
+      { key: 'smtp_from', label: 'SMTP From Address', type: 'text' },
+      { key: 'smtp_secure', label: 'SMTP uses TLS (port 465)', type: 'checkbox' },
+      { key: 'webhook_url', label: 'Webhook URL (Slack-compatible, fired on checkout/checkin/accept/decline)', type: 'text' },
+      { key: 'webhook_enabled', label: 'Enable webhook', type: 'checkbox' },
     ],
   },
   {

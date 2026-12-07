@@ -445,6 +445,20 @@ async function main() {
     await prisma.actionLog.create({ data: { ...rest, createdAt: when } });
   }
 
+  // Demo uploaded files (stored in DB, served via /api/files/[id])
+  const png1x1 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const imgFile = await prisma.uploadedFile.create({
+    data: { filename: 'asset-photo.png', mimeType: 'image/png', size: png1x1.length, data: png1x1, assetId: assets[0].id, uploadedById: admin.id },
+  });
+  await prisma.asset.update({ where: { id: assets[0].id }, data: { imageUrl: `/api/files/${imgFile.id}` } });
+  const noteText = Buffer.from(`Warranty certificate for ${assets[0].name} (${assets[0].assetTag})\nCovered under standard vendor warranty.\n`, 'utf8');
+  await prisma.uploadedFile.create({
+    data: { filename: 'warranty-certificate.txt', mimeType: 'text/plain', size: noteText.length, data: noteText, assetId: assets[0].id, uploadedById: admin.id },
+  });
+
   console.log('Seed complete.');
 }
 

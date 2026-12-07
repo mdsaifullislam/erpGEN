@@ -50,6 +50,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         siteName={settings.site_name}
         userName={user.name}
         userRole={user.role}
+        userId={user.id}
         lowItems={lowItems.slice(0, 10)}
         logoutAction={logoutAction}
       />

@@ -101,6 +101,11 @@ export default function AssetForm({ asset, models, statuses, suppliers, companie
           <label className="label">Image URL</label>
           <input name="imageUrl" type="url" className="input" defaultValue={asset?.imageUrl ?? ''} />
         </div>
+        <div>
+          <label className="label">Upload Image (stored in database, overrides URL)</label>
+          <input name="imageFile" type="file" accept="image/*" className="input" />
+          {asset?.imageUrl && <p className="text-xs text-gray-400 mt-1">Current image: {asset.imageUrl}</p>}
+        </div>
         <label className="flex items-center gap-2 text-sm font-medium text-gray-700 pt-6">
           <input type="checkbox" name="requestable" className="h-4 w-4" defaultChecked={!!asset?.requestable} /> Requestable
         </label>

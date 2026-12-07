@@ -11,6 +11,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   if (filter === 'superusers') where.role = 'superadmin';
   if (filter === 'admins') where.role = 'admin';
   if (filter === 'disabled') where.activated = false;
+  if (filter === 'enabled') where.activated = true;
   if (q) where.OR = [
     { name: { contains: q, mode: 'insensitive' } },
     { username: { contains: q, mode: 'insensitive' } },

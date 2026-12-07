@@ -7,6 +7,24 @@ import { requirePermission, getCurrentUser } from '../auth';
 import { logAction } from '../log';
 import { nextAssetTag, getSettings } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str, addMonths } from '../utils';
+import { storeFile, fileUrl } from '../files';
+import { notifyCheckout, notifyCheckin, fireWebhook } from '../mail';
+
+/** If the form included an uploaded image file, store it in the DB and return its URL. */
+async function uploadedImageUrl(formData: FormData, assetId: number, userId: number): Promise<string | null> {
+  const f = formData.get('imageFile');
+  if (f instanceof File && f.size > 0) {
+    const saved = await storeFile(f, { assetId, uploadedById: userId });
+    return fileUrl(saved.id);
+  }
+  return null;
+}
+
+/** Remove a previously DB-uploaded image when it is replaced. */
+async function cleanupUploadedImage(imageUrl: string | null | undefined) {
+  const m = imageUrl?.match(/^\/api\/files\/(\d+)$/);
+  if (m) await prisma.uploadedFile.delete({ where: { id: parseInt(m[1], 10) } }).catch(() => null);
+}
 
 async function deployedStatusId(): Promise<number | null> {
   const s = await prisma.statusLabel.findFirst({ where: { name: { contains: 'Deployed', mode: 'insensitive' }, type: 'deployable' } });
@@ -60,6 +78,8 @@ export async function createAssetAction(formData: FormData) {
       createdById: user.id,
     },
   });
+  const uploaded = await uploadedImageUrl(formData, asset.id, user.id);
+  if (uploaded) await prisma.asset.update({ where: { id: asset.id }, data: { imageUrl: uploaded } });
   await logAction({ userId: user.id, actionType: 'create', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})` });
   revalidatePath('/hardware');
   redirect(`/hardware/${asset.id}`);
@@ -93,6 +113,11 @@ export async function updateAssetAction(id: number, formData: FormData) {
       customFields: { ...prevCustom, ...collectCustomFields(formData) },
     },
   });
+  const uploaded = await uploadedImageUrl(formData, id, user.id);
+  if (uploaded) {
+    if (existing?.imageUrl && existing.imageUrl !== uploaded) await cleanupUploadedImage(existing.imageUrl);
+    await prisma.asset.update({ where: { id }, data: { imageUrl: uploaded } });
+  }
   await logAction({ userId: user.id, actionType: 'update', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})` });
   revalidatePath('/hardware');
   redirect(`/hardware/${id}`);
@@ -156,6 +181,8 @@ export async function checkoutAssetAction(id: number, formData: FormData) {
   let targetLabel = '';
   let targetType: string | null = null;
   let targetId: number | null = null;
+  let targetEmail: string | null = null;
+  let needsAcceptance = false;
   const data: Record<string, unknown> = {
     checkoutToType: toType,
     statusId,
@@ -171,8 +198,10 @@ export async function checkoutAssetAction(id: number, formData: FormData) {
     const target = await prisma.user.findUnique({ where: { id: uid } });
     data.assignedToId = uid;
     targetLabel = target?.name ?? `User #${uid}`;
+    targetEmail = target?.email ?? null;
     targetType = 'User'; targetId = uid;
     if (asset.model.category?.requireAcceptance) {
+      needsAcceptance = true;
       await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid } });
     }
   } else if (toType === 'location') {
@@ -195,6 +224,14 @@ export async function checkoutAssetAction(id: number, formData: FormData) {
     userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id,
     itemLabel: `${asset.name} (${asset.assetTag})`, targetType, targetId, targetLabel, note,
   });
+  await notifyCheckout({
+    toEmail: targetEmail, itemLabel: `${asset.name} (${asset.assetTag})`,
+    targetName: targetLabel, needsAcceptance, note,
+  });
+  await fireWebhook('checkout', {
+    itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`,
+    targetType, targetId, targetLabel, checkedOutBy: user.name,
+  });
   revalidatePath('/hardware');
   redirect(`/hardware/${id}`);
 }
@@ -207,6 +244,7 @@ export async function checkinAssetAction(id: number, formData: FormData) {
   });
   if (!asset) throw new Error('Asset not found');
   const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
+  const fromEmail = asset.assignedTo?.email ?? null;
   const note = str(formData.get('note'));
   await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
   await prisma.asset.update({
@@ -224,6 +262,11 @@ export async function checkinAssetAction(id: number, formData: FormData) {
   await logAction({
     userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id,
     itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note,
+  });
+  await notifyCheckin({ toEmail: fromEmail, itemLabel: `${asset.name} (${asset.assetTag})`, targetName: fromLabel });
+  await fireWebhook('checkin', {
+    itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`,
+    targetLabel: fromLabel, checkedInBy: user.name,
   });
   revalidatePath('/hardware');
   redirect(`/hardware/${id}`);
@@ -248,21 +291,90 @@ function parseIds(formData: FormData): number[] {
 export async function bulkCheckoutAction(formData: FormData) {
   const user = await requirePermission('assets.checkout');
   const ids = parseIds(formData);
-  const uid = parseIntOrNull(formData.get('assignedUserId'));
-  if (!uid || ids.length === 0) throw new Error('Select assets and a user');
-  const target = await prisma.user.findUnique({ where: { id: uid } });
+  if (ids.length === 0) throw new Error('Select assets');
+  const toType = String(formData.get('bulkTargetType') ?? 'user');
   const statusId = await deployedStatusId();
+  let targetLabel: string | null = null;
+  let targetType: string | null = null;
+  let targetId: number | null = null;
+  let targetEmail: string | null = null;
+  const assignment: Record<string, unknown> = { assignedToId: null, assignedLocationId: null, assignedAssetId: null, checkoutToType: toType };
+  if (toType === 'location') {
+    const lid = parseIntOrNull(formData.get('assignedLocationId'));
+    if (!lid) throw new Error('Select a location');
+    const target = await prisma.location.findUnique({ where: { id: lid } });
+    assignment.assignedLocationId = lid;
+    targetLabel = target?.name ?? null; targetType = 'Location'; targetId = lid;
+  } else if (toType === 'asset') {
+    const aid = parseIntOrNull(formData.get('assignedAssetId'));
+    if (!aid) throw new Error('Select an asset');
+    const target = await prisma.asset.findUnique({ where: { id: aid } });
+    assignment.assignedAssetId = aid;
+    targetLabel = target ? `${target.name} (${target.assetTag})` : null; targetType = 'Asset'; targetId = aid;
+  } else {
+    const uid = parseIntOrNull(formData.get('assignedUserId'));
+    if (!uid) throw new Error('Select a user');
+    const target = await prisma.user.findUnique({ where: { id: uid } });
+    assignment.assignedToId = uid;
+    targetLabel = target?.name ?? null; targetType = 'User'; targetId = uid; targetEmail = target?.email ?? null;
+  }
+  const doneLabels: string[] = [];
+  let anyAcceptance = false;
   for (const id of ids) {
     const asset = await prisma.asset.findUnique({ where: { id }, include: { model: { include: { category: true } } } });
-    if (!asset || asset.assignedToId) continue;
+    if (!asset || asset.assignedToId || asset.assignedLocationId || asset.assignedAssetId) continue;
     await prisma.asset.update({
       where: { id },
-      data: { assignedToId: uid, checkoutToType: 'user', statusId: statusId ?? asset.statusId, lastCheckoutAt: new Date() },
+      data: { ...assignment, statusId: statusId ?? asset.statusId, lastCheckoutAt: new Date() },
     });
-    if (asset.model.category?.requireAcceptance) {
-      await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid } });
+    if (toType === 'user' && asset.model.category?.requireAcceptance) {
+      anyAcceptance = true;
+      await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: targetId as number } });
     }
-    await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetId: uid, targetLabel: target?.name });
+    doneLabels.push(`${asset.name} (${asset.assetTag})`);
+    await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType, targetId, targetLabel, note: 'Bulk checkout' });
+  }
+  if (doneLabels.length) {
+    await notifyCheckout({
+      toEmail: targetEmail, itemLabel: doneLabels.join(', '),
+      targetName: targetLabel, needsAcceptance: anyAcceptance, note: 'Bulk checkout',
+    });
+    await fireWebhook('checkout', {
+      itemType: 'Asset', itemLabel: doneLabels.join(', '), targetType, targetId, targetLabel,
+      checkedOutBy: user.name, bulk: true, count: doneLabels.length,
+    });
+  }
+  revalidatePath('/hardware');
+  redirect('/hardware');
+}
+
+export async function bulkCheckinAction(formData: FormData) {
+  const user = await requirePermission('assets.checkin');
+  const ids = parseIds(formData);
+  if (ids.length === 0) throw new Error('Select assets');
+  const readyId = await readyStatusId();
+  let count = 0;
+  for (const id of ids) {
+    const asset = await prisma.asset.findUnique({
+      where: { id },
+      include: { assignedTo: true, assignedLocation: true, assignedAsset: true },
+    });
+    if (!asset || (!asset.assignedToId && !asset.assignedLocationId && !asset.assignedAssetId)) continue;
+    const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
+    await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
+    await prisma.asset.update({
+      where: { id },
+      data: {
+        assignedToId: null, assignedLocationId: null, assignedAssetId: null, checkoutToType: null,
+        expectedCheckin: null, lastCheckinAt: new Date(), statusId: readyId ?? asset.statusId,
+      },
+    });
+    count++;
+    await logAction({ userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note: 'Bulk checkin' });
+    await notifyCheckin({ toEmail: asset.assignedTo?.email ?? null, itemLabel: `${asset.name} (${asset.assetTag})`, targetName: fromLabel });
+  }
+  if (count) {
+    await fireWebhook('checkin', { itemType: 'Asset', itemLabel: `${count} asset(s)`, checkedInBy: user.name, bulk: true, count });
   }
   revalidatePath('/hardware');
   redirect('/hardware');

@@ -5,7 +5,8 @@ export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (pathname.startsWith('/api/v1') || pathname.startsWith('/api/labels')) return NextResponse.next();
   const hasSession = req.cookies.has('erpgen_session');
-  if (!hasSession && pathname !== '/login') {
+  const publicPaths = ['/login', '/forgot-password', '/reset-password', '/api/auth/forgot', '/api/auth/reset'];
+  if (!hasSession && !publicPaths.includes(pathname)) {
     const url = req.nextUrl.clone();
     url.pathname = '/login';
     return NextResponse.redirect(url);

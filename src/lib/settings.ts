@@ -29,6 +29,14 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   checkin_notification: '1',
   audit_notification: '1',
   low_stock_notification: '1',
+  smtp_host: '',
+  smtp_port: '587',
+  smtp_user: '',
+  smtp_pass: '',
+  smtp_from: '',
+  smtp_secure: '0',
+  webhook_url: '',
+  webhook_enabled: '0',
 };
 
 export async function getSettings(): Promise<Record<string, string>> {

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
-import { deleteLicenseAction, checkoutSeatAction, checkinSeatAction } from '@/lib/actions/modules';
+import { deleteLicenseAction, checkoutSeatAction, checkinSeatAction, cloneLicenseAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
 
@@ -27,6 +27,7 @@ export default async function LicenseDetailPage({ params }: { params: Promise<{ 
     <div>
       <PageHeader title={license.name}>
         <Link href={`/licenses/${license.id}/edit`} className="btn btn-primary">Edit</Link>
+        <form action={cloneLicenseAction.bind(null, license.id)} className="inline"><button className="btn btn-default" type="submit">Clone</button></form>
         <form action={deleteLicenseAction.bind(null, license.id)} className="inline">
           <DeleteButton />
         </form>

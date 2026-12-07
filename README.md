@@ -44,12 +44,28 @@ Every seeded user (15 people) uses the password `password`.
   acceptance (typed signature); declining automatically checks the item in.
 - **Asset requests** — requestable items catalogue, my requests, admin
   pending-request fulfilment/cancellation.
-- **Dashboard** — 6 summary tiles, recent activity/assets/licenses/users,
-  assets by category/status/company/department/location, acquisition by month,
-  expired/low-license summary, upcoming audits, low-stock bell in the top bar.
+- **Dashboard** — modelled on Snipe-IT's: 6 coloured small-box tiles
+  (teal/maroon/orange/purple/yellow/blue), Recent Activity table, Today
+  agenda, Assets by Status pie chart, Low Stock, Needs Attention counts,
+  Assets by Category/Company/Location doughnut charts, and
+  Locations/Categories summary tables. Low-stock bell in the top bar.
+- **File uploads** — asset images and file attachments are stored in the
+  database (`UploadedFile`, bytea) and served via `/api/files/[id]`, so they
+  survive redeploys on ephemeral filesystems. URL image fields remain as a
+  fallback. Asset view is tabbed (Details / Licenses / Components /
+  Maintenances / Files / History), as is the user view.
+- **Email notifications** — nodemailer: checkout/checkin emails to the
+  assignee, acceptance accepted/declined notices to the alert email, an
+  admin **Expiration Alerts** page that emails the expiring/overdue summary,
+  and a **forgot-password** flow (emailed reset link, 1-hour single-use
+  token). Configure via `SMTP_*` env vars or Admin → Notifications; with no
+  SMTP configured everything degrades silently to server-log output. A
+  generic **webhook URL** (Slack-compatible JSON) can fire on
+  checkout/checkin/accept/decline.
 - **Reports** — activity, depreciation (straight-line current value), license,
-  accessory, maintenance, audit log, and a custom asset report with column
-  picker + filters. CSV export on every list page.
+  accessory, maintenance, audit log, expiring assets/licenses, unaccepted
+  assets, and a custom asset report with column picker + filters. CSV export
+  on every list page.
 - **CSV import** for assets and users (with downloadable samples).
 - **Calendar** — agenda of expected checkins, license expirations, warranty
   expirations and audits.
@@ -62,7 +78,7 @@ Every seeded user (15 people) uses the password `password`.
 
 ## Stack
 
-- **Next.js 15.2** (App Router) + **React 19** + **TypeScript**
+- **Next.js 15.5.9** (App Router) + **React 19** + **TypeScript**
 - **Prisma 6** ORM with **PostgreSQL**
 - **Tailwind CSS v4**
 - Auth: bcrypt password hashing + signed JWT session cookie (jose, HS256)
@@ -92,6 +108,9 @@ same Railway project and set these variables on the app service:
 | `DATABASE_URL` | `${{erpgen-postgres.DATABASE_URL}}` — resolves to `postgresql://postgres:<pw>@postgres.railway.internal:5432/railway` (private network, no SSL needed) |
 | `SESSION_SECRET` | a long random string (signs session cookies) |
 | `RUN_SEED` | `true` for the **first deploy only** (seeds demo data incl. the `admin` / `password` login), then unset it |
+| `HOSTNAME` | `0.0.0.0` (required so the standalone server binds on Railway) |
+| `APP_URL` | optional — public base URL for links in emails |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | optional — email notifications (see Features); can also be set in Admin → Notifications |
 
 ## License
 

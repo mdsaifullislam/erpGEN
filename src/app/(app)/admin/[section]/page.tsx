@@ -51,7 +51,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
             return (
               <div key={f.key}>
                 <label className="label">{f.label}</label>
-                <input name={f.key} type={f.type === 'number' ? 'number' : 'text'} className="input" defaultValue={value} />
+                <input name={f.key} type={f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'} className="input" defaultValue={value} autoComplete="off" />
               </div>
             );
           })}
