@@ -1,0 +1,15 @@
+<x-app-layout>
+    @include('partials.page-header', ['title' => 'Edit User — '.$person->name])
+    <div class="bg-white rounded shadow-sm p-6 max-w-4xl">
+        <form method="POST" action="{{ route('people.update', $person) }}">
+            @csrf
+            @method('PUT')
+            @include('people._form')
+            <div class="mt-6 flex gap-3 items-center">
+                <button class="bg-[#3c8dbc] hover:bg-[#367fa9] text-white px-5 py-2 rounded text-sm">Save Changes</button>
+                <a href="{{ route('people.show', $person) }}" class="px-3 py-2 text-sm text-gray-600 hover:underline">Cancel</a>
+                @include('partials.delete-form', ['action' => route('people.destroy', $person)])
+            </div>
+        </form>
+    </div>
+</x-app-layout>

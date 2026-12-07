@@ -3,20 +3,21 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Category extends Model
 {
-    protected $fillable = ['name', 'slug', 'parent_id', 'status'];
+    protected $fillable = ['name', 'type'];
 
-    public function parent(): BelongsTo
+    public const TYPES = ['asset', 'license', 'accessory', 'component', 'consumable'];
+
+    public function models(): HasMany
     {
-        return $this->belongsTo(self::class, 'parent_id');
+        return $this->hasMany(AssetModel::class);
     }
 
-    public function products(): HasMany
+    public function assetsCount(): int
     {
-        return $this->hasMany(Product::class);
+        return Asset::whereHas('model', fn ($q) => $q->where('category_id', $this->id))->count();
     }
 }

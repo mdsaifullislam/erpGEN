@@ -13,25 +13,18 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     protected $fillable = [
-        'name',
-        'email',
-        'password',
-        'role_id',
-        'branch_id',
-        'phone',
-        'status',
+        'name', 'email', 'username', 'password', 'job_title', 'phone', 'employee_num',
+        'role_id', 'department_id', 'location_id', 'company_id', 'manager_id', 'activated',
     ];
 
-    protected $hidden = [
-        'password',
-        'remember_token',
-    ];
+    protected $hidden = ['password', 'remember_token'];
 
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'activated' => 'boolean',
         ];
     }
 
@@ -40,29 +33,49 @@ class User extends Authenticatable
         return $this->belongsTo(Role::class);
     }
 
-    public function branch(): BelongsTo
+    public function department(): BelongsTo
     {
-        return $this->belongsTo(Branch::class);
+        return $this->belongsTo(Department::class);
     }
 
-    public function sales(): HasMany
+    public function location(): BelongsTo
     {
-        return $this->hasMany(Sale::class);
+        return $this->belongsTo(Location::class);
     }
 
-    public function purchases(): HasMany
+    public function company(): BelongsTo
     {
-        return $this->hasMany(Purchase::class);
+        return $this->belongsTo(Company::class);
     }
 
-    public function expenses(): HasMany
+    public function manager(): BelongsTo
     {
-        return $this->hasMany(Expense::class, 'created_by');
+        return $this->belongsTo(User::class, 'manager_id');
     }
 
-    public function cashRegisters(): HasMany
+    public function checkedOutAssets(): HasMany
     {
-        return $this->hasMany(CashRegister::class);
+        return $this->hasMany(Asset::class, 'assigned_to')->where('assigned_type', 'user');
+    }
+
+    public function licenseSeats(): HasMany
+    {
+        return $this->hasMany(LicenseSeat::class, 'assigned_to');
+    }
+
+    public function accessoryCheckouts(): HasMany
+    {
+        return $this->hasMany(AccessoryCheckout::class, 'assigned_to')->whereNull('checked_in_at');
+    }
+
+    public function consumableAssignments(): HasMany
+    {
+        return $this->hasMany(ConsumableAssignment::class, 'assigned_to');
+    }
+
+    public function actionLogs(): HasMany
+    {
+        return $this->hasMany(ActionLog::class);
     }
 
     public function isSuperAdmin(): bool
@@ -75,32 +88,12 @@ class User extends Authenticatable
         return $this->isSuperAdmin() || $this->role?->slug === 'admin';
     }
 
-    public function isManager(): bool
-    {
-        return $this->isSuperAdmin() || in_array($this->role?->slug, ['admin', 'manager', 'branch-manager'], true);
-    }
-
-    public function isCashier(): bool
-    {
-        return $this->role?->slug === 'cashier';
-    }
-
     public function hasRole(string|array $roles): bool
     {
         if ($this->isSuperAdmin()) {
             return true;
         }
 
-        $roles = (array) $roles;
-        return in_array($this->role?->slug, $roles, true);
-    }
-
-    public function hasPermission(string $permissionSlug): bool
-    {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        return $this->role?->permissions()->where('slug', $permissionSlug)->exists() ?? false;
+        return in_array($this->role?->slug, (array) $roles, true);
     }
 }

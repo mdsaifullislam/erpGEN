@@ -7,20 +7,20 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Supplier extends Model
 {
-    protected $fillable = [
-        'supplier_id',
-        'company_name',
-        'contact_person',
-        'phone',
-        'email',
-        'address',
-        'opening_balance',
-        'current_payable_balance',
-        'status',
-    ];
+    protected $fillable = ['name', 'contact_name', 'email', 'phone', 'address', 'city', 'country', 'notes'];
 
-    public function purchases(): HasMany
+    public function assets(): HasMany
     {
-        return $this->hasMany(Purchase::class);
+        return $this->hasMany(Asset::class);
+    }
+
+    public function licenses(): HasMany
+    {
+        return $this->hasMany(License::class);
+    }
+
+    public function maintenances(): HasMany
+    {
+        return $this->hasMany(Maintenance::class);
     }
 }

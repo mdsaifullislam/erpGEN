@@ -2,286 +2,339 @@
 
 namespace Database\Seeders;
 
-use App\Models\Brand;
+use App\Models\Accessory;
+use App\Models\ActionLog;
+use App\Models\Asset;
+use App\Models\AssetModel;
 use App\Models\Category;
-use App\Models\Customer;
-use App\Models\ExpenseCategory;
-use App\Models\Member;
-use App\Models\MembershipType;
-use App\Models\Product;
+use App\Models\Company;
+use App\Models\Component;
+use App\Models\Consumable;
+use App\Models\Department;
+use App\Models\Depreciation;
+use App\Models\License;
+use App\Models\Location;
+use App\Models\Maintenance;
+use App\Models\Manufacturer;
 use App\Models\Role;
-use App\Models\Setting;
+use App\Models\StatusLabel;
 use App\Models\Supplier;
-use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call(RoleSeeder::class);
+        // ---------- Roles ----------
+        $superAdmin = Role::firstOrCreate(['slug' => 'super-admin'], ['name' => 'Super Admin', 'description' => 'Full access to everything']);
+        $adminRole = Role::firstOrCreate(['slug' => 'admin'], ['name' => 'Admin', 'description' => 'Can manage assets, licenses and people']);
+        $userRole = Role::firstOrCreate(['slug' => 'user'], ['name' => 'User', 'description' => 'Regular employee']);
 
-        // 1. Users
-        $superAdminRole = Role::query()->where('slug', 'super-admin')->first();
-        $adminRole = Role::query()->where('slug', 'admin')->first();
-        $cashierRole = Role::query()->where('slug', 'cashier')->first();
-        $invRole = Role::query()->where('slug', 'inventory-manager')->first();
-        $accRole = Role::query()->where('slug', 'accountant')->first();
+        // ---------- Companies / Locations / Departments ----------
+        $company = Company::firstOrCreate(['name' => 'erpGEN Ltd.']);
+        $hq = Location::firstOrCreate(['name' => 'Head Office — Dhaka'], ['address' => 'Level 5, Multiplan Center, New Elephant Road', 'city' => 'Dhaka', 'country' => 'Bangladesh']);
+        $ctg = Location::firstOrCreate(['name' => 'Chattogram Branch'], ['address' => 'GEC Circle', 'city' => 'Chattogram', 'country' => 'Bangladesh']);
+        $store = Location::firstOrCreate(['name' => 'IT Store Room'], ['address' => 'Head Office, Room 102', 'city' => 'Dhaka', 'country' => 'Bangladesh']);
 
-        User::query()->updateOrCreate(
-            ['email' => 'admin@onestop.local'],
-            [
-                'name' => 'OneStop Super Admin',
-                'role_id' => $superAdminRole?->id,
-                'phone' => '+8801700000001',
-                'status' => 'active',
-                'password' => bcrypt('password'),
-            ]
-        );
+        $deptIt = Department::firstOrCreate(['name' => 'IT'], ['location_id' => $hq->id]);
+        $deptSales = Department::firstOrCreate(['name' => 'Sales'], ['location_id' => $hq->id]);
+        $deptOps = Department::firstOrCreate(['name' => 'Operations'], ['location_id' => $ctg->id]);
+        $deptFinance = Department::firstOrCreate(['name' => 'Finance'], ['location_id' => $hq->id]);
 
-        User::query()->updateOrCreate(
-            ['email' => 'manager@onestop.local'],
-            [
-                'name' => 'Store Manager',
-                'role_id' => $adminRole?->id,
-                'phone' => '+8801700000002',
-                'status' => 'active',
-                'password' => bcrypt('password'),
-            ]
-        );
+        // ---------- Users / People ----------
+        $admin = User::updateOrCreate(['email' => 'admin@erpgen.local'], [
+            'name' => 'System Admin', 'username' => 'admin', 'password' => Hash::make('password'),
+            'job_title' => 'IT Administrator', 'employee_num' => 'EMP-001', 'phone' => '+8801700000001',
+            'role_id' => $superAdmin->id, 'department_id' => $deptIt->id, 'location_id' => $hq->id,
+            'company_id' => $company->id, 'activated' => true, 'email_verified_at' => now(),
+        ]);
+        $jane = User::updateOrCreate(['email' => 'jane@erpgen.local'], [
+            'name' => 'Jane Rahman', 'username' => 'jane', 'password' => Hash::make('password'),
+            'job_title' => 'Sales Manager', 'employee_num' => 'EMP-002', 'phone' => '+8801700000002',
+            'role_id' => $adminRole->id, 'department_id' => $deptSales->id, 'location_id' => $hq->id,
+            'company_id' => $company->id, 'activated' => true, 'email_verified_at' => now(),
+        ]);
+        $john = User::updateOrCreate(['email' => 'john@erpgen.local'], [
+            'name' => 'John Karim', 'username' => 'john', 'password' => Hash::make('password'),
+            'job_title' => 'Support Engineer', 'employee_num' => 'EMP-003', 'phone' => '+8801700000003',
+            'role_id' => $userRole->id, 'department_id' => $deptIt->id, 'location_id' => $hq->id,
+            'company_id' => $company->id, 'activated' => true, 'email_verified_at' => now(),
+        ]);
+        $sara = User::updateOrCreate(['email' => 'sara@erpgen.local'], [
+            'name' => 'Sara Ahmed', 'username' => 'sara', 'password' => Hash::make('password'),
+            'job_title' => 'Accountant', 'employee_num' => 'EMP-004', 'phone' => '+8801700000004',
+            'role_id' => $userRole->id, 'department_id' => $deptFinance->id, 'location_id' => $hq->id,
+            'company_id' => $company->id, 'activated' => true, 'email_verified_at' => now(),
+        ]);
+        $mike = User::updateOrCreate(['email' => 'mike@erpgen.local'], [
+            'name' => 'Mike Hasan', 'username' => 'mike', 'password' => Hash::make('password'),
+            'job_title' => 'Branch Coordinator', 'employee_num' => 'EMP-005', 'phone' => '+8801700000005',
+            'role_id' => $userRole->id, 'department_id' => $deptOps->id, 'location_id' => $ctg->id,
+            'company_id' => $company->id, 'activated' => true, 'email_verified_at' => now(),
+        ]);
+        $deptIt->update(['manager_id' => $admin->id]);
+        $deptSales->update(['manager_id' => $jane->id]);
 
-        User::query()->updateOrCreate(
-            ['email' => 'cashier@onestop.local'],
-            [
-                'name' => 'Sadia Cashier',
-                'role_id' => $cashierRole?->id,
-                'phone' => '+8801700000003',
-                'status' => 'active',
-                'password' => bcrypt('password'),
-            ]
-        );
+        // ---------- Status labels ----------
+        $rtd = StatusLabel::firstOrCreate(['name' => 'Ready to Deploy'], ['type' => 'deployable', 'color' => '#00a65a']);
+        $pending = StatusLabel::firstOrCreate(['name' => 'Pending'], ['type' => 'pending', 'color' => '#f39c12']);
+        $archivedStatus = StatusLabel::firstOrCreate(['name' => 'Archived'], ['type' => 'archived', 'color' => '#605ca8']);
+        $deployedStatus = StatusLabel::firstOrCreate(['name' => 'Deployed'], ['type' => 'undeployable', 'color' => '#3c8dbc']);
+        $brokenStatus = StatusLabel::firstOrCreate(['name' => 'Broken - Not Fixable'], ['type' => 'undeployable', 'color' => '#dd4b39']);
 
-        User::query()->updateOrCreate(
-            ['email' => 'inventory@onestop.local'],
-            [
-                'name' => 'Rahim Inventory',
-                'role_id' => $invRole?->id,
-                'phone' => '+8801700000004',
-                'status' => 'active',
-                'password' => bcrypt('password'),
-            ]
-        );
-
-        User::query()->updateOrCreate(
-            ['email' => 'accountant@onestop.local'],
-            [
-                'name' => 'Kamal Accountant',
-                'role_id' => $accRole?->id,
-                'phone' => '+8801700000005',
-                'status' => 'active',
-                'password' => bcrypt('password'),
-            ]
-        );
-
-        // 2. Units
-        $units = [
-            ['name' => 'Piece', 'short_name' => 'pcs'],
-            ['name' => 'Kilogram', 'short_name' => 'kg'],
-            ['name' => 'Gram', 'short_name' => 'g'],
-            ['name' => 'Liter', 'short_name' => 'L'],
-            ['name' => 'Bottle', 'short_name' => 'btl'],
-            ['name' => 'Packet', 'short_name' => 'pkt'],
-            ['name' => 'Box', 'short_name' => 'box'],
-            ['name' => 'Dozen', 'short_name' => 'dzn'],
+        // ---------- Categories ----------
+        $catNames = [
+            'asset' => ['Laptops', 'Desktops', 'Monitors', 'Phones', 'Tablets', 'Printers', 'Networking', 'Servers'],
+            'license' => ['Software', 'Operating Systems', 'Productivity'],
+            'accessory' => ['Mice', 'Keyboards', 'Headsets', 'Docking Stations', 'Cables'],
+            'component' => ['RAM', 'Hard Drives', 'SSDs', 'Graphics Cards', 'Batteries'],
+            'consumable' => ['Printer Paper', 'Toner', 'Ink', 'Cleaning Supplies'],
         ];
-        foreach ($units as $u) {
-            Unit::query()->updateOrCreate(['name' => $u['name']], $u);
+        $cats = [];
+        foreach ($catNames as $type => $names) {
+            foreach ($names as $name) {
+                $cats[$type][$name] = Category::firstOrCreate(['name' => $name, 'type' => $type]);
+            }
         }
 
-        // 3. Brands
-        $brands = [
-            ['name' => 'Nestle', 'slug' => 'nestle'],
-            ['name' => 'Unilever', 'slug' => 'unilever'],
-            ['name' => 'Pran', 'slug' => 'pran'],
-            ['name' => 'Aarong Dairy', 'slug' => 'aarong-dairy'],
-            ['name' => 'Radhuni', 'slug' => 'radhuni'],
-            ['name' => 'Fresh', 'slug' => 'fresh'],
-            ['name' => 'Square Consumer', 'slug' => 'square-consumer'],
-            ['name' => 'Teer', 'slug' => 'teer'],
+        // ---------- Manufacturers ----------
+        $manufacturers = [];
+        foreach (['Apple', 'Dell', 'HP', 'Lenovo', 'Microsoft', 'Adobe', 'Logitech', 'Crucial', 'Samsung', 'Canon', 'Brother', 'Anker', 'Cisco'] as $name) {
+            $manufacturers[$name] = Manufacturer::firstOrCreate(['name' => $name]);
+        }
+
+        // ---------- Suppliers ----------
+        $suppliers = [];
+        foreach (['TechWorld BD', 'Global IT Supplies', 'Dhaka Computers'] as $name) {
+            $suppliers[$name] = Supplier::firstOrCreate(['name' => $name], ['country' => 'Bangladesh']);
+        }
+
+        // ---------- Depreciations ----------
+        $dep36 = Depreciation::firstOrCreate(['name' => 'Computers — 3 years'], ['months' => 36]);
+        $dep60 = Depreciation::firstOrCreate(['name' => 'Office Equipment — 5 years'], ['months' => 60]);
+        $dep24 = Depreciation::firstOrCreate(['name' => 'Phones — 2 years'], ['months' => 24]);
+
+        // ---------- Asset models ----------
+        $modelDefs = [
+            ['MacBook Pro 14"', 'MBP14-M3', 'Laptops', 'Apple', $dep36],
+            ['MacBook Air 13"', 'MBA13-M2', 'Laptops', 'Apple', $dep36],
+            ['Latitude 5540', 'LAT5540', 'Laptops', 'Dell', $dep36],
+            ['ThinkPad T14', 'T14-G4', 'Laptops', 'Lenovo', $dep36],
+            ['OptiPlex 7010', 'OPT7010', 'Desktops', 'Dell', $dep36],
+            ['EliteDesk 800 G9', 'ED800G9', 'Desktops', 'HP', $dep36],
+            ['UltraSharp 27 Monitor', 'U2723QE', 'Monitors', 'Dell', $dep60],
+            ['ProDisplay 24 Monitor', 'P2422H', 'Monitors', 'Dell', $dep60],
+            ['iPhone 15', 'IP15-128', 'Phones', 'Apple', $dep24],
+            ['Galaxy S24', 'GS24-256', 'Phones', 'Samsung', $dep24],
+            ['iPad 10th Gen', 'IPAD10', 'Tablets', 'Apple', $dep36],
+            ['LaserJet Pro M404', 'LJM404', 'Printers', 'HP', $dep60],
+            ['HL-L2370DW Printer', 'HLL2370', 'Printers', 'Brother', $dep60],
+            ['Catalyst 9200 Switch', 'C9200-24P', 'Networking', 'Cisco', $dep60],
+            ['PowerEdge R750 Server', 'R750', 'Servers', 'Dell', $dep60],
         ];
-        foreach ($brands as $b) {
-            Brand::query()->updateOrCreate(['slug' => $b['slug']], $b);
+        $models = [];
+        foreach ($modelDefs as [$name, $number, $cat, $mfr, $dep]) {
+            $models[$name] = AssetModel::firstOrCreate(['name' => $name], [
+                'model_number' => $number,
+                'category_id' => $cats['asset'][$cat]->id,
+                'manufacturer_id' => $manufacturers[$mfr]->id,
+                'depreciation_id' => $dep->id,
+            ]);
         }
 
-        // 4. Categories
-        $categories = [
-            ['name' => 'Beverages', 'slug' => 'beverages'],
-            ['name' => 'Dairy & Eggs', 'slug' => 'dairy-eggs'],
-            ['name' => 'Bakery & Snacks', 'slug' => 'bakery-snacks'],
-            ['name' => 'Meat & Fish', 'slug' => 'meat-fish'],
-            ['name' => 'Rice & Grains', 'slug' => 'rice-grains'],
-            ['name' => 'Cooking Essentials & Spices', 'slug' => 'cooking-essentials'],
-            ['name' => 'Household & Cleaning', 'slug' => 'household-cleaning'],
-            ['name' => 'Personal Care', 'slug' => 'personal-care'],
+        // ---------- Assets ----------
+        // [model, name, status, assignee (user|null), purchase date, cost]
+        $assetDefs = [
+            ['MacBook Pro 14"', 'Jane\'s MacBook Pro', $deployedStatus, $jane, '2024-03-12', 1999],
+            ['MacBook Pro 14"', 'Spare MacBook Pro', $rtd, null, '2024-06-01', 1999],
+            ['MacBook Air 13"', 'John\'s MacBook Air', $deployedStatus, $john, '2024-02-20', 1199],
+            ['Latitude 5540', 'Sara\'s Latitude', $deployedStatus, $sara, '2023-11-05', 1050],
+            ['Latitude 5540', 'Latitude — Store', $rtd, null, '2024-01-15', 1050],
+            ['ThinkPad T14', 'Mike\'s ThinkPad', $deployedStatus, $mike, '2024-04-18', 1150],
+            ['ThinkPad T14', 'ThinkPad — Pending Setup', $pending, null, '2025-09-02', 1150],
+            ['OptiPlex 7010', 'Reception Desktop', $deployedStatus, $jane, '2023-08-22', 780],
+            ['OptiPlex 7010', 'Desktop — Store', $rtd, null, '2024-05-30', 780],
+            ['EliteDesk 800 G9', 'Finance Desktop', $deployedStatus, $sara, '2023-10-11', 890],
+            ['UltraSharp 27 Monitor', 'Jane\'s Monitor', $deployedStatus, $jane, '2024-03-12', 620],
+            ['UltraSharp 27 Monitor', 'Monitor — Store', $rtd, null, '2024-07-19', 620],
+            ['ProDisplay 24 Monitor', 'John\'s Monitor', $deployedStatus, $john, '2024-02-20', 310],
+            ['ProDisplay 24 Monitor', 'Damaged Monitor', $brokenStatus, null, '2022-06-14', 310],
+            ['iPhone 15', 'Jane\'s iPhone', $deployedStatus, $jane, '2024-05-05', 899],
+            ['iPhone 15', 'iPhone — Store', $rtd, null, '2025-01-10', 899],
+            ['Galaxy S24', 'Mike\'s Galaxy', $deployedStatus, $mike, '2024-08-25', 849],
+            ['iPad 10th Gen', 'Meeting Room iPad', $deployedStatus, $john, '2024-09-15', 449],
+            ['iPad 10th Gen', 'Retired iPad', $archivedStatus, null, '2021-04-01', 449],
+            ['LaserJet Pro M404', 'Office LaserJet', $deployedStatus, null, '2023-05-17', 329],
+            ['HL-L2370DW Printer', 'Branch Printer', $deployedStatus, $mike, '2024-10-08', 179],
+            ['HL-L2370DW Printer', 'Printer — Pending Repair', $pending, null, '2023-12-01', 179],
+            ['Catalyst 9200 Switch', 'Core Switch', $deployedStatus, null, '2023-03-27', 2400],
+            ['PowerEdge R750 Server', 'Main Server', $deployedStatus, null, '2023-01-19', 5600],
+            ['PowerEdge R750 Server', 'Backup Server', $rtd, null, '2024-11-11', 5600],
         ];
-        foreach ($categories as $c) {
-            Category::query()->updateOrCreate(['slug' => $c['slug']], $c);
+        $assets = [];
+        $i = 0;
+        foreach ($assetDefs as [$modelName, $name, $status, $assignee, $date, $cost]) {
+            $i++;
+            $tag = str_pad((string) $i, 6, '0', STR_PAD_LEFT);
+            $asset = Asset::updateOrCreate(['asset_tag' => $tag], [
+                'name' => $name,
+                'serial' => 'SN'.strtoupper(substr(md5($tag), 0, 10)),
+                'model_id' => $models[$modelName]->id,
+                'status_id' => $status->id,
+                'company_id' => $company->id,
+                'supplier_id' => $suppliers['TechWorld BD']->id,
+                'location_id' => $store->id,
+                'purchase_date' => $date,
+                'purchase_cost' => $cost,
+                'order_number' => 'PO-2024-'.(1000 + $i),
+                'warranty_months' => 24,
+                'assigned_type' => $assignee ? 'user' : null,
+                'assigned_to' => $assignee?->id,
+                'checkout_counter' => $assignee ? 1 : 0,
+                'last_checkout' => $assignee ? now()->subDays(30) : null,
+                'archived' => $status->type === 'archived',
+            ]);
+            $assets[] = $asset;
         }
 
-        // 5. Products
-        $this->call(ProductSeeder::class);
-        $this->call(BranchSeeder::class);
-
-        // 6. Suppliers (30 Supermarket Suppliers)
-        $this->call(SupplierSeeder::class);
-
-        // 7. Customers
-        $customers = [
-            [
-                'customer_id' => 'CUS-1001',
-                'name' => 'Arif Chowdhury',
-                'phone' => '+8801711000001',
-                'email' => 'arif.chowdhury@gmail.com',
-                'address' => 'Banani, Dhaka',
-                'date_of_birth' => '1988-04-12',
-                'opening_balance' => 0,
-                'current_balance' => 0,
-                'status' => 'active',
-            ],
-            [
-                'customer_id' => 'CUS-1002',
-                'name' => 'Nusrat Jahan',
-                'phone' => '+8801711000002',
-                'email' => 'nusrat.jahan@yahoo.com',
-                'address' => 'Uttara Sector 4, Dhaka',
-                'date_of_birth' => '1992-09-25',
-                'opening_balance' => 0,
-                'current_balance' => 0,
-                'status' => 'active',
-            ],
+        // ---------- Licenses ----------
+        $licenseDefs = [
+            ['Microsoft Office 365', 'Microsoft', 'Productivity', 25, '2024-01-01', 1499, '2027-01-01', [$jane, $john, $sara]],
+            ['Windows 11 Pro', 'Microsoft', 'Operating Systems', 40, '2023-06-15', 3200, null, [$john]],
+            ['Adobe Creative Cloud', 'Adobe', 'Software', 10, '2024-04-01', 2400, '2026-04-01', [$jane]],
+            ['Windows Server 2022', 'Microsoft', 'Operating Systems', 5, '2023-02-01', 2800, null, []],
         ];
-        foreach ($customers as $c) {
-            Customer::query()->updateOrCreate(['customer_id' => $c['customer_id']], $c);
+        foreach ($licenseDefs as [$name, $mfr, $cat, $seats, $date, $cost, $expires, $assignees]) {
+            $license = License::updateOrCreate(['name' => $name], [
+                'product_key' => strtoupper(substr(md5($name), 0, 5)).'-'.strtoupper(substr(md5($name.'x'), 0, 5)).'-'.strtoupper(substr(md5($name.'y'), 0, 5)),
+                'seats' => $seats,
+                'manufacturer_id' => $manufacturers[$mfr]->id,
+                'supplier_id' => $suppliers['Global IT Supplies']->id,
+                'category_id' => $cats['license'][$cat]->id,
+                'company_id' => $company->id,
+                'purchase_date' => $date,
+                'purchase_cost' => $cost,
+                'expiration_date' => $expires,
+                'licensed_to_name' => $company->name,
+                'reassignable' => true,
+            ]);
+            $license->syncSeats();
+            foreach ($assignees as $assignee) {
+                $seat = $license->licenseSeats()->whereNull('assigned_to')->whereNull('asset_id')->first();
+                $seat?->update(['assigned_to' => $assignee->id]);
+            }
         }
+        // One license seat checked out to an asset
+        $serverLicense = License::where('name', 'Windows Server 2022')->first();
+        $serverSeat = $serverLicense?->licenseSeats()->whereNull('assigned_to')->whereNull('asset_id')->first();
+        $serverSeat?->update(['asset_id' => $assets[22]->id]);
 
-        // 8. Membership Types
-        $membershipTypes = [
-            [
-                'name' => 'Standard',
-                'discount_percentage' => 0,
-                'reward_points' => 1,
-                'minimum_purchase' => 0,
-                'is_active' => true,
-            ],
-            [
-                'name' => 'Silver',
-                'discount_percentage' => 5,
-                'reward_points' => 2,
-                'minimum_purchase' => 500,
-                'is_active' => true,
-            ],
-            [
-                'name' => 'Gold',
-                'discount_percentage' => 10,
-                'reward_points' => 5,
-                'minimum_purchase' => 1000,
-                'is_active' => true,
-            ],
-            [
-                'name' => 'Platinum',
-                'discount_percentage' => 15,
-                'reward_points' => 10,
-                'minimum_purchase' => 2500,
-                'is_active' => true,
-            ],
+        // ---------- Accessories ----------
+        $accessoryDefs = [
+            ['Wireless Mouse', 'Mice', 'Logitech', 20, 2, 25],
+            ['Mechanical Keyboard', 'Keyboards', 'Logitech', 12, 2, 79],
+            ['USB-C Docking Station', 'Docking Stations', 'Dell', 8, 1, 189],
+            ['Noise-Cancelling Headset', 'Headsets', 'Logitech', 10, 2, 99],
+            ['USB-C Cable 1m', 'Cables', 'Anker', 50, 10, 12],
         ];
-        foreach ($membershipTypes as $mt) {
-            MembershipType::query()->updateOrCreate(['name' => $mt['name']], $mt);
+        $accessories = [];
+        foreach ($accessoryDefs as [$name, $cat, $mfr, $qty, $min, $cost]) {
+            $accessories[$name] = Accessory::updateOrCreate(['name' => $name], [
+                'category_id' => $cats['accessory'][$cat]->id,
+                'manufacturer_id' => $manufacturers[$mfr]->id,
+                'supplier_id' => $suppliers['TechWorld BD']->id,
+                'location_id' => $store->id,
+                'company_id' => $company->id,
+                'qty' => $qty, 'min_amt' => $min,
+                'purchase_date' => '2024-03-01', 'purchase_cost' => $cost,
+            ]);
         }
+        $accessories['Wireless Mouse']->checkouts()->create(['assigned_to' => $jane->id, 'created_by' => $admin->id, 'note' => 'With laptop kit']);
+        $accessories['USB-C Docking Station']->checkouts()->create(['assigned_to' => $john->id, 'created_by' => $admin->id]);
 
-        // 9. Members
-        $goldTier = MembershipType::query()->where('name', 'Gold')->first();
-        $silverTier = MembershipType::query()->where('name', 'Silver')->first();
-        $cust1 = Customer::query()->where('customer_id', 'CUS-1001')->first();
-        $cust2 = Customer::query()->where('customer_id', 'CUS-1002')->first();
-
-        if ($cust1 && $goldTier) {
-            Member::query()->updateOrCreate(
-                ['member_number' => 'M-1001'],
-                [
-                    'membership_id' => 'MEM-2026-0001',
-                    'customer_id' => $cust1->id,
-                    'membership_type_id' => $goldTier->id,
-                    'name' => $cust1->name,
-                    'phone' => $cust1->phone,
-                    'email' => $cust1->email,
-                    'address' => $cust1->address,
-                    'date_of_birth' => $cust1->date_of_birth,
-                    'join_date' => now()->subMonths(6)->toDateString(),
-                    'expiry_date' => now()->addMonths(6)->toDateString(),
-                    'points' => 280,
-                    'total_purchase_amount' => 15400.00,
-                    'total_transactions' => 14,
-                    'status' => 'active',
-                ]
-            );
-        }
-
-        if ($cust2 && $silverTier) {
-            Member::query()->updateOrCreate(
-                ['member_number' => 'M-1002'],
-                [
-                    'membership_id' => 'MEM-2026-0002',
-                    'customer_id' => $cust2->id,
-                    'membership_type_id' => $silverTier->id,
-                    'name' => $cust2->name,
-                    'phone' => $cust2->phone,
-                    'email' => $cust2->email,
-                    'address' => $cust2->address,
-                    'date_of_birth' => $cust2->date_of_birth,
-                    'join_date' => now()->subMonths(2)->toDateString(),
-                    'expiry_date' => now()->addMonths(10)->toDateString(),
-                    'points' => 95,
-                    'total_purchase_amount' => 4750.00,
-                    'total_transactions' => 5,
-                    'status' => 'active',
-                ]
-            );
-        }
-
-        // 10. Expense Categories
-        $expCategories = [
-            ['name' => 'Electricity Bill', 'slug' => 'electricity', 'description' => 'Monthly utility power bills'],
-            ['name' => 'Shop Rent', 'slug' => 'rent', 'description' => 'Commercial floor premises rental'],
-            ['name' => 'Staff Salary', 'slug' => 'salary', 'description' => 'Monthly staff wages'],
-            ['name' => 'Transport & Freight', 'slug' => 'transport', 'description' => 'Goods shipment transport'],
-            ['name' => 'Maintenance & Repairs', 'slug' => 'maintenance', 'description' => 'AC and equipment servicing'],
-            ['name' => 'Packaging & Bags', 'slug' => 'packaging', 'description' => 'Shopping bags and labels'],
+        // ---------- Components ----------
+        $componentDefs = [
+            ['16GB DDR4 RAM', 'RAM', 'Crucial', 15, 3, 45],
+            ['512GB NVMe SSD', 'SSDs', 'Samsung', 10, 2, 89],
+            ['1TB SATA Hard Drive', 'Hard Drives', 'Samsung', 6, 1, 59],
+            ['Laptop Battery — Latitude', 'Batteries', 'Dell', 4, 1, 69],
         ];
-        foreach ($expCategories as $ec) {
-            ExpenseCategory::query()->updateOrCreate(['slug' => $ec['slug']], $ec);
+        foreach ($componentDefs as [$name, $cat, $mfr, $qty, $min, $cost]) {
+            $component = Component::updateOrCreate(['name' => $name], [
+                'category_id' => $cats['component'][$cat]->id,
+                'location_id' => $store->id,
+                'company_id' => $company->id,
+                'qty' => $qty, 'min_amt' => $min, 'purchase_cost' => $cost,
+                'purchase_date' => '2024-05-01',
+            ]);
+            if ($name === '16GB DDR4 RAM') {
+                $component->assets()->syncWithoutDetaching([$assets[3]->id => ['assigned_qty' => 2, 'created_by' => $admin->id]]);
+            }
+            if ($name === '512GB NVMe SSD') {
+                $component->assets()->syncWithoutDetaching([$assets[7]->id => ['assigned_qty' => 1, 'created_by' => $admin->id]]);
+            }
         }
 
-        // 11. Settings
-        $settings = [
-            'store_name' => 'erpGEN Supermarket',
-            'store_logo' => '',
-            'currency_symbol' => '৳',
-            'currency_code' => 'BDT',
-            'store_address' => 'House 12, Road 4, Dhanmondi, Dhaka-1205, Bangladesh',
-            'store_phone' => '+880 1700-000000',
-            'store_email' => 'contact@erpgen.local',
-            'invoice_prefix' => 'INV-',
-            'tax_rate' => '0',
-            'loyalty_points_per_hundred' => '1',
-            'loyalty_discount_per_hundred_points' => '150',
-            'low_stock_threshold' => '5',
-            'receipt_footer' => 'Thank you for shopping at erpGEN Supermarket! Please visit again.',
+        // ---------- Consumables ----------
+        $consumableDefs = [
+            ['A4 Printer Paper (Ream)', 'Printer Paper', 'HP', 40, 10, 6],
+            ['Black Toner Cartridge', 'Toner', 'Brother', 8, 2, 85],
+            ['Colour Ink Cartridge Set', 'Ink', 'Canon', 5, 5, 45],
+            ['Screen Cleaning Kit', 'Cleaning Supplies', 'Anker', 15, 3, 9],
         ];
-        foreach ($settings as $key => $val) {
-            Setting::query()->updateOrCreate(['key' => $key], ['value' => $val]);
+        foreach ($consumableDefs as [$name, $cat, $mfr, $qty, $min, $cost]) {
+            $consumable = Consumable::updateOrCreate(['name' => $name], [
+                'category_id' => $cats['consumable'][$cat]->id,
+                'manufacturer_id' => $manufacturers[$mfr]->id,
+                'location_id' => $store->id,
+                'company_id' => $company->id,
+                'qty' => $qty, 'min_amt' => $min, 'purchase_cost' => $cost,
+                'purchase_date' => '2025-01-05',
+            ]);
+            if ($name === 'Black Toner Cartridge') {
+                $consumable->assignments()->create(['assigned_to' => $mike->id, 'created_by' => $admin->id, 'note' => 'For branch printer']);
+            }
+        }
+
+        // ---------- Maintenances ----------
+        Maintenance::firstOrCreate(['title' => 'Annual service — LaserJet'], [
+            'asset_id' => $assets[19]->id, 'type' => 'Maintenance', 'supplier_id' => $suppliers['Dhaka Computers']->id,
+            'start_date' => '2025-06-01', 'completion_date' => '2025-06-03', 'cost' => 120, 'user_id' => $admin->id,
+        ]);
+        Maintenance::firstOrCreate(['title' => 'Screen replacement — Damaged Monitor'], [
+            'asset_id' => $assets[13]->id, 'type' => 'Repair', 'supplier_id' => $suppliers['Dhaka Computers']->id,
+            'start_date' => '2025-11-20', 'completion_date' => null, 'cost' => 210, 'user_id' => $admin->id,
+            'notes' => 'Panel cracked; awaiting quote approval.',
+        ]);
+        Maintenance::firstOrCreate(['title' => 'RAM upgrade — Sara\'s Latitude'], [
+            'asset_id' => $assets[3]->id, 'type' => 'Upgrade',
+            'start_date' => '2025-08-14', 'completion_date' => '2025-08-14', 'cost' => 90, 'user_id' => $john->id,
+        ]);
+        Maintenance::firstOrCreate(['title' => 'Server firmware update'], [
+            'asset_id' => $assets[22]->id, 'type' => 'Software Support',
+            'start_date' => '2025-12-01', 'completion_date' => null, 'cost' => null, 'user_id' => $admin->id,
+        ]);
+
+        // ---------- Activity log (dashboard feed) ----------
+        if (ActionLog::count() === 0) {
+            $entries = [
+                ['checkout', 'asset', $assets[0], $jane, 'user', now()->subHours(2)],
+                ['checkout', 'asset', $assets[2], $john, 'user', now()->subHours(5)],
+                ['create', 'asset', $assets[24], null, null, now()->subDay()],
+                ['checkout', 'license', License::where('name', 'Microsoft Office 365')->first(), $sara, 'user', now()->subDays(1)],
+                ['checkin', 'asset', $assets[4], $john, 'user', now()->subDays(2)],
+                ['checkout', 'accessory', $accessories['Wireless Mouse'], $jane, 'user', now()->subDays(2)],
+                ['create', 'maintenance', Maintenance::first(), $assets[19], 'asset', now()->subDays(3)],
+                ['checkout', 'consumable', Consumable::where('name', 'Black Toner Cartridge')->first(), $mike, 'user', now()->subDays(3)],
+                ['update', 'asset', $assets[10], null, null, now()->subDays(4)],
+                ['create', 'user', $mike, null, null, now()->subDays(5)],
+            ];
+            foreach ($entries as [$action, $type, $item, $target, $targetType, $when]) {
+                $log = ActionLog::record($action, $type, $item, $target, $targetType);
+                $log->update(['user_id' => $admin->id, 'created_at' => $when, 'updated_at' => $when]);
+            }
         }
     }
 }

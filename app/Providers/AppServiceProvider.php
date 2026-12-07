@@ -14,16 +14,15 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Super Admin bypass: Grant access to all Gate and Policy abilities
+        // Super Admin bypass: grant access to all Gate abilities
         Gate::before(function ($user, $ability) {
-            if ($user->isSuperAdmin()) {
+            if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
                 return true;
             }
         });
 
-        Gate::define('manage-products', fn ($user) => in_array($user->role?->slug, ['super-admin', 'admin', 'manager', 'inventory-manager'], true));
-        Gate::define('manage-sales', fn ($user) => in_array($user->role?->slug, ['super-admin', 'admin', 'manager', 'cashier'], true));
-        Gate::define('manage-finance', fn ($user) => in_array($user->role?->slug, ['super-admin', 'admin', 'manager', 'accountant'], true));
+        Gate::define('manage-assets', fn ($user) => $user->isAdmin());
+        Gate::define('manage-settings', fn ($user) => $user->isAdmin());
+        Gate::define('manage-people', fn ($user) => $user->isAdmin());
     }
 }
-

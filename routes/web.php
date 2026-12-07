@@ -1,130 +1,72 @@
 <?php
 
-use App\Http\Controllers\Account;
-use App\Http\Controllers\AuditLogController;
-use App\Http\Controllers\Brand;
-use App\Http\Controllers\Category;
-use App\Http\Controllers\Customer;
-use App\Http\Controllers\Dashboard as DashboardController;
-use App\Http\Controllers\Expense;
-use App\Http\Controllers\Inventory;
-use App\Http\Controllers\Member;
-use App\Http\Controllers\POS;
-use App\Http\Controllers\Product;
+use App\Http\Controllers\AccessoryController;
+use App\Http\Controllers\AssetController;
+use App\Http\Controllers\ComponentController;
+use App\Http\Controllers\ConsumableController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LicenseController;
+use App\Http\Controllers\MaintenanceController;
+use App\Http\Controllers\PeopleController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\Promotion;
-use App\Http\Controllers\Purchase;
-use App\Http\Controllers\Report;
-use App\Http\Controllers\Sale;
-use App\Http\Controllers\Settings;
-use App\Http\Controllers\Shift;
-use App\Http\Controllers\Supplier;
-use App\Http\Controllers\Unit;
-use App\Http\Controllers\UserController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SettingsController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
 
-Route::middleware(['auth', 'verified', 'cashier.branch'])->group(function () {
+Route::middleware(['auth'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    // Manager Authorization & Override
-    Route::get('/manager-override', [\App\Http\Controllers\ManagerOverrideController::class, 'show'])->name('manager.override.form');
-    Route::post('/manager-override', [\App\Http\Controllers\ManagerOverrideController::class, 'authorizeOverride'])->name('manager.override.submit');
-    Route::post('/manager-override/revoke', [\App\Http\Controllers\ManagerOverrideController::class, 'revokeOverride'])->name('manager.override.revoke');
-    Route::post('/pos/manager-authorize', [\App\Http\Controllers\ManagerOverrideController::class, 'ajaxAuthorize'])->name('pos.manager_authorize');
+    // Top-bar asset tag lookup
+    Route::get('/lookup', [AssetController::class, 'lookup'])->name('assets.lookup');
 
-    // POS module
-    Route::get('/pos', [POS::class, 'index'])->name('pos.index');
-    Route::post('/pos', [POS::class, 'store'])->name('pos.store');
-    Route::post('/pos/complete', [POS::class, 'complete'])->name('pos.complete');
-    Route::patch('/pos/{product}', [POS::class, 'update'])->name('pos.update');
-    Route::delete('/pos/{product}', [POS::class, 'remove'])->name('pos.remove');
-    Route::delete('/pos', [POS::class, 'clear'])->name('pos.clear');
-    Route::post('/pos/hold', [POS::class, 'hold'])->name('pos.hold');
-    Route::post('/pos/resume/{code}', [POS::class, 'resume'])->name('pos.resume');
-    Route::delete('/pos/hold/{code}', [POS::class, 'deleteHeld'])->name('pos.delete_held');
-    Route::get('/pos/search-products', [POS::class, 'searchProducts'])->name('pos.search_products');
-    Route::get('/pos/search-members', [POS::class, 'searchMembers'])->name('pos.search_members');
-    Route::get('/pos/lookup-member', [POS::class, 'lookupMember'])->name('pos.lookup_member');
-    Route::post('/pos/open-shift', [POS::class, 'openShift'])->name('pos.open_shift');
-    Route::post('/pos/close-shift', [POS::class, 'closeShift'])->name('pos.close_shift');
+    // Assets
+    Route::resource('assets', AssetController::class);
+    Route::get('/assets/{asset}/checkout', [AssetController::class, 'checkoutForm'])->name('assets.checkout.form');
+    Route::post('/assets/{asset}/checkout', [AssetController::class, 'checkout'])->name('assets.checkout');
+    Route::get('/assets/{asset}/checkin', [AssetController::class, 'checkinForm'])->name('assets.checkin.form');
+    Route::post('/assets/{asset}/checkin', [AssetController::class, 'checkin'])->name('assets.checkin');
 
-    // Sales & Invoices & Returns
-    Route::resource('sales', Sale::class)->only(['index', 'show']);
-    Route::get('/sales/{sale}/thermal', [Sale::class, 'thermal'])->name('sales.thermal');
-    Route::get('/sales/{sale}/invoice', [Sale::class, 'invoice'])->name('sales.invoice');
-    Route::post('/sales/{sale}/return', [Sale::class, 'processReturn'])->name('sales.return');
+    // Licenses + seats
+    Route::resource('licenses', LicenseController::class);
+    Route::post('/licenses/{license}/seats/{seat}/checkout', [LicenseController::class, 'checkoutSeat'])->name('licenses.seats.checkout');
+    Route::post('/licenses/{license}/seats/{seat}/checkin', [LicenseController::class, 'checkinSeat'])->name('licenses.seats.checkin');
 
-    // Products & Barcodes
-    Route::resource('products', Product::class);
-    Route::get('/products/{product}/barcode', [Product::class, 'barcode'])->name('products.barcode');
+    // Accessories
+    Route::resource('accessories', AccessoryController::class);
+    Route::post('/accessories/{accessory}/checkout', [AccessoryController::class, 'checkout'])->name('accessories.checkout');
+    Route::post('/accessories/{accessory}/checkin/{checkout}', [AccessoryController::class, 'checkin'])->name('accessories.checkin');
 
-    // Categories, Brands, Units
-    Route::resource('categories', Category::class);
-    Route::resource('brands', Brand::class);
-    Route::resource('units', Unit::class);
+    // Components
+    Route::resource('components', ComponentController::class);
+    Route::post('/components/{component}/assign', [ComponentController::class, 'assign'])->name('components.assign');
+    Route::delete('/components/{component}/unassign/{asset}', [ComponentController::class, 'unassign'])->name('components.unassign');
 
-    // Multi-Branch & Warehouses & Transfers
-    Route::resource('branches', \App\Http\Controllers\BranchController::class)->only(['index', 'store', 'update', 'destroy']);
-    Route::post('/branches/switch', [\App\Http\Controllers\BranchController::class, 'switchBranch'])->name('branches.switch');
-    Route::resource('warehouses', \App\Http\Controllers\WarehouseController::class)->only(['index', 'store', 'update']);
-    Route::resource('transfers', \App\Http\Controllers\StockTransferController::class);
-    Route::post('/transfers/{transfer}/ship', [\App\Http\Controllers\StockTransferController::class, 'ship'])->name('transfers.ship');
-    Route::post('/transfers/{transfer}/receive', [\App\Http\Controllers\StockTransferController::class, 'receive'])->name('transfers.receive');
-    Route::post('/transfers/{transfer}/cancel', [\App\Http\Controllers\StockTransferController::class, 'cancel'])->name('transfers.cancel');
+    // Consumables
+    Route::resource('consumables', ConsumableController::class);
+    Route::post('/consumables/{consumable}/checkout', [ConsumableController::class, 'checkout'])->name('consumables.checkout');
 
-    // Inventory & Stock Tracking
-    Route::get('/inventory', [Inventory::class, 'index'])->name('inventory.index');
-    Route::post('/inventory/adjust', [Inventory::class, 'adjust'])->name('inventory.adjust');
-    Route::get('/inventory/alerts', [Inventory::class, 'alerts'])->name('inventory.alerts');
+    // Maintenances
+    Route::resource('maintenances', MaintenanceController::class)->except(['show']);
 
-    // Purchases & Returns
-    Route::resource('purchases', Purchase::class)->only(['index', 'create', 'store', 'show']);
-    Route::post('/purchases/{purchase}/return', [Purchase::class, 'processReturn'])->name('purchases.return');
+    // People
+    Route::resource('people', PeopleController::class)->parameters(['people' => 'person']);
 
-    // Suppliers & Supplier Ledger
-    Route::resource('suppliers', Supplier::class);
-    Route::get('/suppliers/{supplier}/ledger', [Supplier::class, 'ledger'])->name('suppliers.ledger');
-
-    // Customers & Customer Ledger
-    Route::resource('customers', Customer::class);
-    Route::get('/customers/{customer}/ledger', [Customer::class, 'ledger'])->name('customers.ledger');
-
-    // Memberships & Member Cards & Points History
-    Route::resource('members', Member::class);
-    Route::get('/members/{member}/card', [Member::class, 'card'])->name('members.card');
-    Route::get('/members/{member}/points', [Member::class, 'pointHistory'])->name('members.points');
-
-    // Expenses & Expense Categories
-    Route::resource('expenses', Expense::class)->only(['index', 'store', 'destroy']);
-    Route::post('/expenses/categories', [Expense::class, 'storeCategory'])->name('expenses.categories.store');
-
-    // Shifts & Cash Management
-    Route::get('/shifts', [Shift::class, 'index'])->name('shifts.index');
-    Route::post('/shifts/open', [Shift::class, 'open'])->name('shifts.open');
-    Route::post('/shifts/{shift}/close', [Shift::class, 'close'])->name('shifts.close');
-
-    // Accounts & Unified Financial Ledger
-    Route::get('/accounts/ledger', [Account::class, 'ledger'])->name('accounts.ledger');
-
-    // Discounts & Promotions
-    Route::resource('promotions', Promotion::class)->only(['index', 'store', 'destroy']);
-    Route::patch('/promotions/{promotion}/toggle', [Promotion::class, 'toggle'])->name('promotions.toggle');
-
-    // User & Staff Management
-    Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);
+    // Settings (generic CRUD)
+    Route::get('/settings/{entity}', [SettingsController::class, 'index'])->name('settings.index');
+    Route::get('/settings/{entity}/create', [SettingsController::class, 'create'])->name('settings.create');
+    Route::post('/settings/{entity}', [SettingsController::class, 'store'])->name('settings.store');
+    Route::get('/settings/{entity}/{id}/edit', [SettingsController::class, 'edit'])->name('settings.edit');
+    Route::put('/settings/{entity}/{id}', [SettingsController::class, 'update'])->name('settings.update');
+    Route::delete('/settings/{entity}/{id}', [SettingsController::class, 'destroy'])->name('settings.destroy');
 
     // Reports
-    Route::get('/reports', [Report::class, 'index'])->name('reports.index');
+    Route::get('/reports/activity', [ReportController::class, 'activity'])->name('reports.activity');
+    Route::get('/reports/depreciation', [ReportController::class, 'depreciation'])->name('reports.depreciation');
+    Route::get('/reports/licenses', [ReportController::class, 'licenses'])->name('reports.licenses');
 
-    // Audit Logs
-    Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('audit_logs.index');
-
-    // Settings
-    Route::resource('settings', Settings::class)->only(['index', 'store']);
-
-    // User Profile
+    // Profile
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
