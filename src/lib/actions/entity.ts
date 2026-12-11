@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '../prisma';
 import { getEntity, type EntityDef } from '../entities';
-import { requirePermission, getCurrentUser } from '../auth';
+import { requirePermission, getCurrentUser, hasPermission, expandPermissions } from '../auth';
+import { ALL_PERMISSION_KEYS } from '../permissions';
 import { logAction } from '../log';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
 
@@ -39,11 +40,73 @@ function buildData(def: EntityDef, formData: FormData): Record<string, unknown> 
   return data;
 }
 
-async function syncGroupMembers(groupId: number, formData: FormData) {
-  const ids = formData.getAll('memberIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
-  await prisma.groupUser.deleteMany({ where: { groupId } });
-  if (ids.length) {
-    await prisma.groupUser.createMany({ data: ids.map((userId) => ({ groupId, userId })), skipDuplicates: true });
+function submittedMemberIds(formData: FormData): number[] {
+  return [...new Set(formData.getAll('memberIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n)))];
+}
+
+type Actor = { id: number; role: string; groups?: { group: { permissions: unknown } }[] };
+
+/**
+ * Group editing must not defeat the group-assignment cap in saveUserAction:
+ * a non-superadmin may only grant permissions they hold themselves.
+ * - Submitted permissions must be catalogue keys (no arbitrary strings).
+ * - Permissions newly added to the group are capped at the actor's own
+ *   (expanded) permissions; pre-existing ones may stay, so unrelated edits
+ *   to a powerful group are not blocked.
+ * - Adding members (including self) to a group grants them the group's full
+ *   permission set, so that full set must be within the actor's own.
+ * Superadmins are exempt. Returns the validated member ids.
+ */
+async function guardGroupWrite(
+  user: Actor,
+  data: Record<string, unknown>,
+  formData: FormData,
+  existingId: number | null,
+): Promise<number[]> {
+  const submitted = Array.isArray(data.permissions) ? data.permissions.map(String) : [];
+  const unknown = submitted.filter((k) => !ALL_PERMISSION_KEYS.includes(k));
+  if (unknown.length) throw new Error(`Unknown permission key(s): ${unknown.join(', ')}`);
+  data.permissions = [...new Set(submitted)];
+
+  const memberIds = submittedMemberIds(formData);
+  if (memberIds.length) {
+    const found = await prisma.user.count({ where: { id: { in: memberIds } } });
+    if (found !== memberIds.length) throw new Error('One or more selected group members do not exist.');
+  }
+  if (user.role === 'superadmin') return memberIds;
+
+  const existing = existingId
+    ? await prisma.group.findUnique({ where: { id: existingId }, include: { users: true } })
+    : null;
+  if (existingId && !existing) throw new Error('Group not found');
+  const existingPerms = existing && Array.isArray(existing.permissions)
+    ? existing.permissions.filter((x): x is string => typeof x === 'string')
+    : [];
+  const addedPerms = submitted.filter((k) => !existingPerms.includes(k));
+  const existingMemberIds = new Set((existing?.users ?? []).map((m) => m.userId));
+  const addedMembers = memberIds.filter((id) => !existingMemberIds.has(id));
+
+  const capped = addedMembers.length ? submitted : addedPerms;
+  for (const key of expandPermissions(capped)) {
+    if (!hasPermission(user, key)) {
+      throw new Error(
+        addedMembers.length
+          ? `You cannot add members to this group: it grants "${key}", which you do not hold.`
+          : `You cannot grant "${key}" to a group: you do not hold it yourself.`,
+      );
+    }
+  }
+  return memberIds;
+}
+
+async function syncGroupMembers(
+  tx: Pick<typeof prisma, 'groupUser'>,
+  groupId: number,
+  memberIds: number[],
+) {
+  await tx.groupUser.deleteMany({ where: { groupId } });
+  if (memberIds.length) {
+    await tx.groupUser.createMany({ data: memberIds.map((userId) => ({ groupId, userId })), skipDuplicates: true });
   }
 }
 
@@ -52,8 +115,17 @@ export async function createEntityAction(slug: string, formData: FormData) {
   if (!def) throw new Error('Unknown entity');
   const user = await requirePermission(def.permission);
   const data = buildData(def, formData);
-  const row = await delegate(def.model).create({ data });
-  if (slug === 'groups') await syncGroupMembers(row.id, formData);
+  let row;
+  if (slug === 'groups') {
+    const memberIds = await guardGroupWrite(user, data, formData, null);
+    row = await prisma.$transaction(async (tx) => {
+      const created = await tx.group.create({ data: data as never });
+      await syncGroupMembers(tx, created.id, memberIds);
+      return created;
+    });
+  } else {
+    row = await delegate(def.model).create({ data });
+  }
   await logAction({ userId: user.id, actionType: 'create', itemType: def.singular, itemId: row.id, itemLabel: String(row.name ?? row.title ?? `#${row.id}`) });
   revalidatePath(`/settings/${slug}`);
   redirect(`/settings/${slug}`);
@@ -64,8 +136,17 @@ export async function updateEntityAction(slug: string, id: number, formData: For
   if (!def) throw new Error('Unknown entity');
   const user = await requirePermission(def.permission);
   const data = buildData(def, formData);
-  const row = await delegate(def.model).update({ where: { id }, data });
-  if (slug === 'groups') await syncGroupMembers(id, formData);
+  let row;
+  if (slug === 'groups') {
+    const memberIds = await guardGroupWrite(user, data, formData, id);
+    row = await prisma.$transaction(async (tx) => {
+      const updated = await tx.group.update({ where: { id }, data: data as never });
+      await syncGroupMembers(tx, id, memberIds);
+      return updated;
+    });
+  } else {
+    row = await delegate(def.model).update({ where: { id }, data });
+  }
   await logAction({ userId: user.id, actionType: 'update', itemType: def.singular, itemId: id, itemLabel: String(row.name ?? row.title ?? `#${id}`) });
   revalidatePath(`/settings/${slug}`);
   redirect(`/settings/${slug}`);

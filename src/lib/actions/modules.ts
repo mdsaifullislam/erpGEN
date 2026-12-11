@@ -6,7 +6,7 @@ import { randomBytes, createHash } from 'crypto';
 import { prisma } from '../prisma';
 import { requirePermission, getCurrentUser, hashPassword, hasPermission, expandPermissions } from '../auth';
 import { logAction } from '../log';
-import { setSetting, getSettings, passwordPolicyError, DEFAULT_SETTINGS } from '../settings';
+import { setSetting, getSettings, passwordPolicyError, DEFAULT_SETTINGS, isSecretSettingKey } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
 import { notifyCheckout, notifyAcceptanceResult, fireWebhook, sendMail } from '../mail';
 import { getExpiringItems, formatAlertsSummary } from '../alerts';
@@ -666,7 +666,7 @@ export async function saveUserAction(id: number | null, formData: FormData) {
   if (target && target.id === user.id && formData.get('activated') !== 'on') {
     throw new Error('You cannot deactivate your own account.');
   }
-  const groupIds = formData.getAll('groupIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
+  const groupIds = [...new Set(formData.getAll('groupIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n)))];
   // Newly assigned groups are capped at the actor's own permissions (superadmin exempt).
   // Groups the target already had are left alone so unrelated edits are not blocked.
   if (user.role !== 'superadmin' && groupIds.length) {
@@ -683,6 +683,10 @@ export async function saveUserAction(id: number | null, formData: FormData) {
         }
       }
     }
+  }
+  if (groupIds.length) {
+    const found = await prisma.group.count({ where: { id: { in: groupIds } } });
+    if (found !== groupIds.length) throw new Error('One or more selected groups do not exist.');
   }
   // Friendly duplicate guards (username/email are unique in the DB; fail with a clear message, not a raw Prisma error).
   const newUsername = str(formData.get('username'));
@@ -725,19 +729,24 @@ export async function saveUserAction(id: number | null, formData: FormData) {
     managerId: parseIntOrNull(formData.get('managerId')),
   };
   if (password) data.passwordHash = await hashPassword(password);
-  let savedId: number;
-  if (id) {
-    await prisma.user.update({ where: { id }, data });
-    savedId = id;
-  } else {
-    if (!password) throw new Error('Password is required for new users');
-    const created = await prisma.user.create({ data: data as never });
-    savedId = created.id;
-  }
-  await prisma.groupUser.deleteMany({ where: { userId: savedId } });
-  if (groupIds.length) {
-    await prisma.groupUser.createMany({ data: groupIds.map((groupId) => ({ userId: savedId, groupId })) });
-  }
+  if (!id && !password) throw new Error('Password is required for new users');
+  // User write + membership sync are atomic: a failure must not leave a
+  // password/role change persisted with memberships stripped (or vice versa).
+  const savedId = await prisma.$transaction(async (tx) => {
+    let uid: number;
+    if (id) {
+      await tx.user.update({ where: { id }, data });
+      uid = id;
+    } else {
+      const created = await tx.user.create({ data: data as never });
+      uid = created.id;
+    }
+    await tx.groupUser.deleteMany({ where: { userId: uid } });
+    if (groupIds.length) {
+      await tx.groupUser.createMany({ data: groupIds.map((groupId) => ({ userId: uid, groupId })), skipDuplicates: true });
+    }
+    return uid;
+  });
   await logAction({ userId: user.id, actionType: id ? 'update' : 'create', itemType: 'User', itemId: savedId, itemLabel: String(data.name) });
   revalidatePath('/people');
   redirect(`/people/${savedId}`);
@@ -854,13 +863,19 @@ export async function cancelRequestAdminAction(id: number) {
 /* ---------------- Settings & API tokens ---------------- */
 
 // Settings that only a superadmin may change: auth/security policy, SSO/LDAP/Google
-// credentials, raw branding code (rendered as HTML/CSS), SMTP password, sync adapters.
-const SUPERADMIN_SETTING_PREFIXES = ['password_', 'ldap_', 'saml_', 'google_'];
+// credentials, raw branding code (rendered as HTML/CSS), the whole SMTP endpoint
+// (repointing smtp_host makes the mailer authenticate to an attacker's server with
+// the stored password and deliver password-reset links through it), the webhook
+// endpoint (SSRF/event exfiltration), alert/CC recipients, and sync adapters.
+const SUPERADMIN_SETTING_PREFIXES = ['password_', 'ldap_', 'saml_', 'google_', 'smtp_', 'webhook_'];
 const SUPERADMIN_SETTING_KEYS = new Set([
   'two_factor_setting', 'remote_user_login',
   'custom_css', 'custom_header_code', 'custom_footer_code',
-  'smtp_pass', 'sync_adapters',
+  'sync_adapters', 'alert_email', 'admin_cc_email',
 ]);
+// Written only by the branding upload action; accepting them here would let a
+// settings manager publish any uploaded file unauthenticated as the site logo.
+const NON_FORM_SETTING_KEYS = new Set(['site_logo_file_id', 'favicon_file_id']);
 const isSuperadminSetting = (key: string) =>
   SUPERADMIN_SETTING_KEYS.has(key) || SUPERADMIN_SETTING_PREFIXES.some((pre) => key.startsWith(pre));
 
@@ -870,17 +885,24 @@ export async function saveSettingsAction(keys: string[], formData: FormData) {
   for (const key of keys) {
     // Whitelist: only known setting keys may be written (no arbitrary key injection).
     if (!(key in DEFAULT_SETTINGS)) throw new Error(`Unknown setting: ${key}`);
+    if (NON_FORM_SETTING_KEYS.has(key)) throw new Error(`Setting "${key}" can only be changed via the branding upload.`);
     if (current && isSuperadminSetting(key)) {
       // Forms submit every field in a section; only block actual changes by non-superadmins.
       const v = formData.get(key);
       const next = v === null ? '0' : String(v);
-      if (next !== (current[key] ?? '')) {
+      // Secret fields render blank for non-superadmins: blank means unchanged.
+      if (isSecretSettingKey(key) && next === '') continue;
+      // '' (never set) and '0' (unchecked checkbox) are the same value.
+      const cur = current[key] ?? '';
+      if (next !== cur && !(next === '0' && cur === '')) {
         throw new Error(`Only a superadmin can change the "${key}" setting.`);
       }
     }
   }
   for (const key of keys) {
     const v = formData.get(key);
+    // Blank secret from a non-superadmin = unchanged (value was masked, not cleared).
+    if (current && isSecretSettingKey(key) && (v === null || String(v) === '')) continue;
     if (v === null) {
       // checkbox unchecked
       await setSetting(key, '0');

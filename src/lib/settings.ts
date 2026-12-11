@@ -1,5 +1,16 @@
 import { prisma } from './prisma';
 
+/**
+ * Setting keys whose values are credentials/secrets. Non-superadmins must never
+ * receive these values in page HTML; the settings form renders them blank
+ * ("unchanged if left blank") and saveSettingsAction treats a blank submission
+ * as no-change. All of these are also superadmin-only-to-change.
+ */
+export const SECRET_SETTING_KEYS = new Set([
+  'ldap_bind_pw', 'google_client_secret', 'smtp_pass', 'sync_adapters', 'saml_custom_settings',
+]);
+export const isSecretSettingKey = (key: string) => SECRET_SETTING_KEYS.has(key);
+
 export const DEFAULT_SETTINGS: Record<string, string> = {
   site_name: 'erpGEN Asset Management',
   site_logo_text: 'erpGEN',

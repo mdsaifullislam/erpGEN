@@ -30,6 +30,8 @@ export async function createStoredBackupAction() {
 
 export async function deleteStoredBackupAction(id: number) {
   const user = await requirePermission('admin');
+  // Aligned with download/restore: deleting every stored backup is recovery sabotage.
+  if (user.role !== 'superadmin') throw new Error('Only a superadmin can delete a stored backup.');
   const rec = await prisma.backupRecord.findUnique({ where: { id } });
   await prisma.backupRecord.delete({ where: { id } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'Backup', itemId: id, itemLabel: rec?.name });

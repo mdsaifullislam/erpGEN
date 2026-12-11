@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { requirePermission } from '@/lib/auth';
-import { getSettings } from '@/lib/settings';
+import { getSettings, isSecretSettingKey } from '@/lib/settings';
 import { getAdminSection } from '@/lib/admin-sections';
 import { saveSettingsAction } from '@/lib/actions/modules';
 import { testLdapAction } from '@/lib/actions/twofactor';
@@ -11,7 +11,8 @@ import PageHeader from '@/components/PageHeader';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSectionPage({ params, searchParams }: { params: Promise<{ section: string }>; searchParams: Promise<{ test?: string; auditUpdated?: string }> }) {
-  await requirePermission('settings.manage');
+  const me = await requirePermission('settings.manage');
+  const isSuperadmin = me.role === 'superadmin';
   const { section } = await params;
   const sp = await searchParams;
   const def = getAdminSection(section);
@@ -67,7 +68,10 @@ export default async function AdminSectionPage({ params, searchParams }: { param
       <form action={saveSettingsAction.bind(null, keys)} className="card card-blue max-w-2xl">
         <div className="card-body space-y-4">
           {def.fields.map((f) => {
-            const value = settings[f.key] ?? '';
+            // Secret values are never sent to non-superadmins: render blank,
+            // blank submission = unchanged (enforced in saveSettingsAction).
+            const masked = !isSuperadmin && isSecretSettingKey(f.key);
+            const value = masked ? '' : (settings[f.key] ?? '');
             if (f.type === 'checkbox') {
               return (
                 <label key={f.key} className="flex items-center gap-2 text-sm font-medium text-gray-700">
@@ -81,7 +85,8 @@ export default async function AdminSectionPage({ params, searchParams }: { param
               return (
                 <div key={f.key}>
                   <label className="label">{f.label}</label>
-                  <textarea name={f.key} className="input" rows={3} defaultValue={value} />
+                  <textarea name={f.key} className="input" rows={3} defaultValue={value} placeholder={masked ? '•••••• (unchanged if left blank)' : undefined} />
+                  {masked && <p className="text-xs text-gray-400 mt-1">Hidden — only a superadmin can view or change this.</p>}
                 </div>
               );
             }
@@ -98,7 +103,8 @@ export default async function AdminSectionPage({ params, searchParams }: { param
             return (
               <div key={f.key}>
                 <label className="label">{f.label}</label>
-                <input name={f.key} type={f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'} className="input" defaultValue={value} autoComplete="off" />
+                <input name={f.key} type={f.type === 'number' ? 'number' : f.type === 'password' ? 'password' : 'text'} className="input" defaultValue={value} autoComplete="off" placeholder={masked ? '•••••• (unchanged if left blank)' : undefined} />
+                {masked && <p className="text-xs text-gray-400 mt-1">Hidden — only a superadmin can view or change this.</p>}
               </div>
             );
           })}
