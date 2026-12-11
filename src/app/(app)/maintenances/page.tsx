@@ -3,10 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
 import { deleteMaintenanceAction, completeMaintenanceAction, bulkCompleteMaintenancesAction } from '@/lib/actions/modules';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function MaintenancesPage() {
+  await requirePermission('maintenances.view');
   const items = await prisma.maintenance.findMany({
     include: { asset: true, type: true, supplier: true, responsible: true },
     orderBy: { createdAt: 'desc' },

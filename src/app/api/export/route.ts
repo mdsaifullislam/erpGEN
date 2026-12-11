@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, hasPermission } from '@/lib/auth';
 import { toCsv, fmtDate, currentValue } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +15,33 @@ export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const module_ = req.nextUrl.searchParams.get('module') ?? 'assets';
+
+  // Exports carry the same data as the module pages (license keys, people PII,
+  // costs, activity log), so they need the same view permission — or
+  // reports.view for the report-style exports. login-attempts stays
+  // superadmin-only below; settings-* is checked against the entity below.
+  const EXPORT_PERMISSIONS: Record<string, string[]> = {
+    assets: ['assets.view', 'reports.view'],
+    custom: ['reports.view'],
+    'custom-components': ['reports.view'],
+    'custom-consumables': ['reports.view'],
+    licenses: ['licenses.view', 'reports.view'],
+    accessories: ['accessories.view', 'reports.view'],
+    components: ['components.view', 'reports.view'],
+    consumables: ['consumables.view', 'reports.view'],
+    people: ['users.view', 'reports.view'],
+    maintenances: ['maintenances.view', 'reports.view'],
+    activity: ['reports.view'],
+    depreciation: ['reports.view'],
+    'license-report': ['reports.view'],
+  };
+  if (!module_.startsWith('settings-') && module_ !== 'login-attempts') {
+    const allowed = EXPORT_PERMISSIONS[module_];
+    if (!allowed) return NextResponse.json({ error: 'Unknown module' }, { status: 400 });
+    if (!allowed.some((k) => hasPermission(user, k))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+  }
 
   if (module_ === 'assets' || module_ === 'custom') {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -183,6 +210,7 @@ export async function GET(req: NextRequest) {
     const { getEntity } = await import('@/lib/entities');
     const def = getEntity(slug);
     if (!def) return NextResponse.json({ error: 'Unknown module' }, { status: 400 });
+    if (!hasPermission(user, def.permission)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const rows: any[] = await (prisma as any)[def.model].findMany({ orderBy: { id: 'asc' }, take: 5000 });
     return csvResponse(`${slug}.csv`, [

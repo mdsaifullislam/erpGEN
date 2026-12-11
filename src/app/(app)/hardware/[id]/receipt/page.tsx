@@ -5,10 +5,12 @@ import { getSettings } from '@/lib/settings';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
 import PrintButton from '@/components/PrintButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission('assets.view');
   const { id } = await params;
   const assetId = parseInt(id, 10);
   const asset = await prisma.asset.findUnique({

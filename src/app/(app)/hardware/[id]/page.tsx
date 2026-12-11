@@ -10,6 +10,7 @@ import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
 import FileUpload from '@/components/FileUpload';
 import { fmtSize } from '@/lib/files';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,7 @@ const TABS = [
 type TabKey = (typeof TABS)[number]['key'];
 
 export default async function AssetDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+  await requirePermission('assets.view');
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
   const tab: TabKey = TABS.some((t) => t.key === tabParam) ? (tabParam as TabKey) : 'details';

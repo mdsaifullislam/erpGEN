@@ -5,10 +5,12 @@ import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/utils';
 import { deleteAccessoryAction, checkoutAccessoryAction, checkinAccessoryAction, cloneAccessoryAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AccessoryDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission('accessories.view');
   const { id } = await params;
   const item = await prisma.accessory.findUnique({
     where: { id: parseInt(id, 10) },

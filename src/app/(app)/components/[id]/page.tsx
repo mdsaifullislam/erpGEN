@@ -5,10 +5,12 @@ import { fmtDate, fmtMoney } from '@/lib/utils';
 import { deleteComponentAction, assignComponentAction, unassignComponentAction, cloneComponentAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ComponentDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission('components.view');
   const { id } = await params;
   const item = await prisma.component.findUnique({
     where: { id: parseInt(id, 10) },

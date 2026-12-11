@@ -3,10 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { fmtDate } from '@/lib/utils';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
 import ColumnChooser from '@/components/ColumnChooser';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function LicensesPage({ searchParams }: { searchParams: Promise<{ q?: string; error?: string }> }) {
+  await requirePermission('licenses.view');
   const { q, error } = await searchParams;
   const licenses = await prisma.license.findMany({
     where: q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { productKey: { contains: q, mode: 'insensitive' } }] } : {},

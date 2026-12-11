@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function KitsPage() {
+  await requirePermission('kits.view');
   const kits = await prisma.kit.findMany({
     include: { category: true, _count: { select: { models: true, licenses: true, accessories: true, consumables: true, components: true } } },
     orderBy: { id: 'desc' },

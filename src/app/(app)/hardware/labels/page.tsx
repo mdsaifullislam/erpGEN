@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import PageHeader from '@/components/PageHeader';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +10,7 @@ export default async function BulkLabelsPage({
 }: {
   searchParams: Promise<{ category?: string; location?: string; status?: string; q?: string }>;
 }) {
+  await requirePermission('assets.view');
   const sp = await searchParams;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const where: any = { deletedAt: null };

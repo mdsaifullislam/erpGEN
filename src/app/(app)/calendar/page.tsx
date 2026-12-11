@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { fmtDate } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
+import { requireAnyPermission, MODULE_VIEW_PERMISSIONS } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,7 @@ const KIND_FILTERS = [
 ] as const;
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
+  await requireAnyPermission(MODULE_VIEW_PERMISSIONS);
   const { kind } = await searchParams;
   const show = (k: string) => !kind || kind === k;
   const [checkins, licenses, warranties, audits, maintenances, terminations, eols, checkouts, starts, ends] = await Promise.all([

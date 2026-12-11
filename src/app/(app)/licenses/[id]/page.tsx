@@ -5,10 +5,12 @@ import { fmtDate, fmtMoney } from '@/lib/utils';
 import { deleteLicenseAction, checkoutSeatAction, checkinSeatAction, cloneLicenseAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function LicenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission('licenses.view');
   const { id } = await params;
   const license = await prisma.license.findUnique({
     where: { id: parseInt(id, 10) },

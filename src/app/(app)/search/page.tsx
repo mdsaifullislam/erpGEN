@@ -2,12 +2,14 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/prisma';
 import PageHeader from '@/components/PageHeader';
+import { requireAnyPermission, MODULE_VIEW_PERMISSIONS } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 const TAKE = 25;
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await requireAnyPermission(MODULE_VIEW_PERMISSIONS);
   const { q } = await searchParams;
   const query = (q ?? '').trim();
 

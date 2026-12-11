@@ -7,6 +7,7 @@ import { getSettings } from '@/lib/settings';
 import ColumnChooser from '@/components/ColumnChooser';
 import { bulkCheckoutAction, bulkCheckinAction, bulkEditAction, bulkDeleteAction, bulkLabelsAction } from '@/lib/actions/assets';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,7 @@ export default async function HardwareListPage({
 }: {
   searchParams: Promise<{ q?: string; tag?: string; filter?: string; status?: string; category?: string; model?: string; location?: string; company?: string; supplier?: string; department?: string }>;
 }) {
+  await requirePermission('assets.view');
   const sp = await searchParams;
   const [me, settings] = await Promise.all([getCurrentUser(), getSettings()]);
   if (sp.tag) {

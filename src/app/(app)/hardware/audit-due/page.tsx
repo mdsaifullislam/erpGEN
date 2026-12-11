@@ -2,10 +2,12 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { fmtDate } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AuditDuePage() {
+  await requirePermission('assets.view');
   const assets = await prisma.asset.findMany({
     where: { deletedAt: null, nextAuditDate: { not: null } },
     include: { model: true, status: true, location: true },

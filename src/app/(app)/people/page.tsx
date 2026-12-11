@@ -4,10 +4,12 @@ import { getSettings } from '@/lib/settings';
 import { displayName, relativeTime, fmtDate } from '@/lib/utils';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
 import ColumnChooser from '@/components/ColumnChooser';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string }> }) {
+  await requirePermission('users.view');
   const { q, filter } = await searchParams;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const where: any = filter === 'deleted' ? { deletedAt: { not: null } } : { deletedAt: null };

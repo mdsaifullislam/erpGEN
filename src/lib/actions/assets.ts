@@ -649,5 +649,8 @@ export async function bulkAuditAction(formData: FormData) {
 }
 
 export async function getMe() {
-  return getCurrentUser();
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const { passwordHash: _passwordHash, twoFactorSecret: _twoFactorSecret, ...safe } = user;
+  return safe;
 }

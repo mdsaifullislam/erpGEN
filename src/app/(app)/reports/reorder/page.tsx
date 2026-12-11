@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getSettings } from '@/lib/settings';
 import { fmtDateTime, fmtMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,7 @@ interface ReorderRow {
 }
 
 export default async function ReorderReportPage() {
+  await requirePermission('reports.view');
   const settings = await getSettings();
   const threshold = parseInt(settings.low_stock_threshold || '3', 10);
 
