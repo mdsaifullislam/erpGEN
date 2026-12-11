@@ -37,7 +37,7 @@ export function PieChart({ slices, size = 220 }: { slices: Slice[]; size?: numbe
     <div>
       <div className="flex justify-center">
         <svg width={size} height={size} viewBox="0 0 200 200" role="img">
-          {total === 0 && <circle cx="100" cy="100" r="90" fill="#e5e7eb" />}
+          {total === 0 && <circle className="chart-empty" cx="100" cy="100" r="90" fill="#e5e7eb" />}
           {visible.length === 1 && <circle cx="100" cy="100" r="90" fill={visible[0].color} />}
           {visible.length > 1 && visible.map((s) => {
             const start = angle;
@@ -62,7 +62,7 @@ export function DonutChart({ slices, size = 200 }: { slices: Slice[]; size?: num
     <div>
       <div className="flex justify-center">
         <svg width={size} height={size} viewBox="0 0 200 200" role="img">
-          <circle cx="100" cy="100" r={r} fill="none" stroke="#e5e7eb" strokeWidth="34" />
+          <circle className="chart-track" cx="100" cy="100" r={r} fill="none" stroke="#e5e7eb" strokeWidth="34" />
           {visible.map((s) => {
             const frac = total > 0 ? s.value / total : 0;
             const dash = Math.max(0, frac * c - 2);
@@ -76,8 +76,8 @@ export function DonutChart({ slices, size = 200 }: { slices: Slice[]; size?: num
             offset += frac * c;
             return el;
           })}
-          <text x="100" y="96" textAnchor="middle" fontSize="26" fontWeight="700" fill="#444">{total}</text>
-          <text x="100" y="118" textAnchor="middle" fontSize="11" fill="#888">total</text>
+          <text className="donut-centre-total" x="100" y="96" textAnchor="middle" fontSize="26" fontWeight="700" fill="#444">{total}</text>
+          <text className="donut-centre-label" x="100" y="118" textAnchor="middle" fontSize="11" fill="#888">total</text>
         </svg>
       </div>
       <Legend slices={visible} total={total} />
