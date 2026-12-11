@@ -44,7 +44,9 @@ async function isLoginThrottled(login: string): Promise<boolean> {
   const base = {
     successful: false,
     createdAt: { gte: since },
-    NOT: { userAgent: '2fa-challenge' },
+    // Exclude 2FA-challenge failures; the explicit null arm matters because
+    // NOT (userAgent = ...) drops NULL-userAgent rows in Postgres.
+    OR: [{ userAgent: null }, { NOT: { userAgent: '2fa-challenge' } }],
   };
   try {
     const accountFailures = await prisma.loginAttempt.count({ where: { ...base, username: login } });
