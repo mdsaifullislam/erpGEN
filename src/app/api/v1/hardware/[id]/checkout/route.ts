@@ -12,8 +12,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = await req.json().catch(() => ({}));
   const asset = await prisma.asset.findUnique({ where: { id: assetId }, include: { model: { include: { category: true } } } });
   if (!asset) return Response.json({ status: 'error', messages: 'Asset not found' }, { status: 404 });
-  if (asset.assignedToId || asset.assignedLocationId || asset.assignedAssetId) {
-    return Response.json({ status: 'error', messages: 'Asset is already checked out' }, { status: 422 });
+  if (asset.deletedAt || asset.assignedToId || asset.assignedLocationId || asset.assignedAssetId) {
+    return Response.json({ status: 'error', messages: 'Asset is already checked out or deleted' }, { status: 422 });
   }
   const deployed = await prisma.statusLabel.findFirst({ where: { type: 'deployable', name: { contains: 'Deployed', mode: 'insensitive' } } })
     ?? await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
@@ -37,12 +37,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     data.checkoutToType = 'user';
     targetType = 'User'; targetId = uid;
     const target = await prisma.user.findUnique({ where: { id: uid } });
-    targetLabel = target?.name ?? null;
-    if (asset.model.category?.requireAcceptance) {
-      await prisma.checkoutAcceptance.create({ data: { assetId, assignedToId: uid } });
-    }
+    if (!target || target.deletedAt) return Response.json({ status: 'error', messages: 'assigned_user not found' }, { status: 422 });
+    targetLabel = target.name;
   }
-  const updated = await prisma.asset.update({ where: { id: assetId }, data });
+  // Conditional claim (free + deployable + not deleted) so concurrent API
+  // checkouts cannot both succeed; acceptance row is created in the same tx.
+  const updated = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.asset.updateMany({
+      where: {
+        id: assetId, deletedAt: null, assignedToId: null, assignedLocationId: null, assignedAssetId: null,
+        status: { type: 'deployable' },
+      },
+      data,
+    });
+    if (claimed.count !== 1) return null;
+    if (targetType === 'User' && targetId && asset.model.category?.requireAcceptance) {
+      await tx.checkoutAcceptance.create({ data: { assetId, assignedToId: targetId } });
+    }
+    return tx.asset.findUnique({ where: { id: assetId } });
+  });
+  if (!updated) {
+    return Response.json({ status: 'error', messages: 'Asset is not available for checkout (already checked out, not deployable, or deleted)' }, { status: 422 });
+  }
   await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: assetId, itemLabel: `${asset.name} (${asset.assetTag})`, targetType, targetId, targetLabel, note: body.note ?? 'API' });
   return Response.json({ status: 'success', payload: updated });
 }
