@@ -4,10 +4,12 @@ import { updateKitAction, deleteKitAction, setKitItemAction, removeKitItemAction
 import ModuleForm, { toOpts } from '@/components/ModuleForm';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function KitDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ checkedout?: string }> }) {
+  await requirePermission('kits.view');
   const { id } = await params;
   const { checkedout } = await searchParams;
   const kit = await prisma.kit.findUnique({

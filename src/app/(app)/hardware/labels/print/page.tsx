@@ -5,6 +5,7 @@ import PageHeader from '@/components/PageHeader';
 import PrintButton from '@/components/PrintButton';
 import LabelSheet from '@/components/LabelSheet';
 import { getActiveLabelTemplate } from '@/lib/labels';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,7 @@ export default async function BulkLabelsPrintPage({
 }: {
   searchParams: Promise<{ ids?: string | string[] }>;
 }) {
+  await requirePermission('assets.view');
   const sp = await searchParams;
   const raw = Array.isArray(sp.ids) ? sp.ids : sp.ids ? [sp.ids] : [];
   const ids = raw

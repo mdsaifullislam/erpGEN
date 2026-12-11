@@ -5,10 +5,12 @@ import { fmtDate, relativeTime } from '@/lib/utils';
 import { deleteUserAction, restoreUserAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function PersonDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+  await requirePermission('users.view');
   const { id } = await params;
   const { tab: tabParam } = await searchParams;
   const tab = ['assets', 'licenses', 'accessories', 'consumables', 'eulas', 'managed', 'history'].includes(tabParam ?? '') ? (tabParam as string) : 'assets';

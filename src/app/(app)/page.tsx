@@ -6,12 +6,14 @@ import { PieChart, DonutChart, CHART_PALETTE, type Slice } from '@/components/Ch
 import PageHeader from '@/components/PageHeader';
 import { quickCheckinAssetAction } from '@/lib/actions/assets';
 import { adjustQtyAction } from '@/lib/actions/modules';
+import { requireAnyPermission, MODULE_VIEW_PERMISSIONS } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 const DAY = 86400000;
 
 export default async function DashboardPage() {
+  await requireAnyPermission(MODULE_VIEW_PERMISSIONS);
   const now = new Date();
   const settings = await getSettings();
   const threshold = parseInt(settings.low_stock_threshold || '3', 10);

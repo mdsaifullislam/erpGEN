@@ -5,10 +5,12 @@ import { fmtDate, fmtDateTime, fmtMoney } from '@/lib/utils';
 import { deleteConsumableAction, checkoutConsumableAction, cloneConsumableAction } from '@/lib/actions/modules';
 import PageHeader from '@/components/PageHeader';
 import DeleteButton from '@/components/DeleteButton';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ConsumableDetail({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission('consumables.view');
   const { id } = await params;
   const item = await prisma.consumable.findUnique({
     where: { id: parseInt(id, 10) },

@@ -107,6 +107,20 @@ export async function requirePermission(key: string) {
   return user;
 }
 
+/** View permission for every data module — for cross-module pages (dashboard, search, calendar). */
+export const MODULE_VIEW_PERMISSIONS = [
+  'assets.view', 'licenses.view', 'accessories.view', 'components.view',
+  'consumables.view', 'users.view', 'kits.view', 'maintenances.view', 'reports.view',
+];
+
+/** Throws unless the current user holds at least one of the permissions. Returns the user. */
+export async function requireAnyPermission(keys: string[]) {
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Unauthorized');
+  if (!keys.some((k) => hasPermission(user, k))) throw new Error(`Missing permission: one of ${keys.join(', ')}`);
+  return user;
+}
+
 export async function requireAdmin() {
   const user = await getCurrentUser();
   if (!user) throw new Error('Unauthorized');

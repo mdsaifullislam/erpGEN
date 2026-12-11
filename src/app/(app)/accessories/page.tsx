@@ -3,10 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
 import { restoreAccessoryAction } from '@/lib/actions/modules';
+import { requirePermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ListPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string; error?: string }> }) {
+  await requirePermission('accessories.view');
   const { q, filter, error } = await searchParams;
   const showDeleted = filter === 'deleted';
   const items = await prisma.accessory.findMany({

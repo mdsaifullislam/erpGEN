@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getSessionUserId } from '@/lib/auth';
+import { getCurrentUser, hasPermission } from '@/lib/auth';
 import { storeFile, fileUrl } from '@/lib/files';
 import { logAction } from '@/lib/log';
 
@@ -7,8 +7,13 @@ export const dynamic = 'force-dynamic';
 
 /** Upload a file (multipart form: `file`, optional `assetId`). Stored in the database. */
 export async function POST(req: Request) {
-  const uid = await getSessionUserId();
-  if (!uid) return Response.json({ status: 'error', messages: 'Unauthorized' }, { status: 401 });
+  const user = await getCurrentUser();
+  if (!user) return Response.json({ status: 'error', messages: 'Unauthorized' }, { status: 401 });
+  // Uploads attach to assets/maintenances — require the matching edit permission.
+  if (!hasPermission(user, 'assets.edit') && !hasPermission(user, 'maintenances.manage')) {
+    return Response.json({ status: 'error', messages: 'Forbidden' }, { status: 403 });
+  }
+  const uid = user.id;
   const form = await req.formData().catch(() => null);
   const file = form?.get('file');
   if (!(file instanceof File)) {

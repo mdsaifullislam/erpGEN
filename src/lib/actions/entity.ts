@@ -108,13 +108,25 @@ export async function deleteEntityAction(slug: string, id: number) {
   revalidatePath(`/settings/${slug}`);
 }
 
+/** Delegates that may back a settings select field (see entities.ts optionsFrom). */
+const SELECT_OPTION_DELEGATES = new Set(['asset', 'category', 'company', 'depreciation', 'fieldset', 'location', 'maintenanceType', 'manufacturer', 'supplier', 'user']);
+
 export async function loadSelectOptions(optionsFrom: string): Promise<{ value: string; label: string }[]> {
+  // Server actions are callable by anyone who can reach the app — require a
+  // session and whitelist the delegate so this can't enumerate arbitrary tables.
+  const user = await getCurrentUser();
+  if (!user) throw new Error('Unauthorized');
+  if (!SELECT_OPTION_DELEGATES.has(optionsFrom)) throw new Error('Unknown options source');
+  const select = optionsFrom === 'user' ? { id: true, name: true, username: true } : { id: true, name: true };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = await (prisma as any)[optionsFrom].findMany({ orderBy: { id: 'asc' }, take: 500 });
+  const rows = await (prisma as any)[optionsFrom].findMany({ orderBy: { id: 'asc' }, take: 500, select });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return rows.map((r: any) => ({ value: String(r.id), label: r.name ?? r.title ?? r.username ?? `#${r.id}` }));
+  return rows.map((r: any) => ({ value: String(r.id), label: r.name ?? r.username ?? `#${r.id}` }));
 }
 
 export async function currentUserOrNull() {
-  return getCurrentUser();
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const { passwordHash: _passwordHash, twoFactorSecret: _twoFactorSecret, ...safe } = user;
+  return safe;
 }
