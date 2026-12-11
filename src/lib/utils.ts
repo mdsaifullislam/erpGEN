@@ -49,7 +49,11 @@ export function csvEscape(v: unknown): string {
   // Prefix with a single quote to neutralise. Numeric cells are untouched,
   // so negative amounts still export as numbers.
   if (typeof v === 'string' && /^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  // Separator injection: semicolon-locale Excel / TSV import splits on ';'
+  // or tab, so a formula after either separator lands in its own cell and
+  // executes. Neutralise it there too, and quote such cells.
+  if (typeof v === 'string') s = s.replace(/([;\t])(\s*)([=+\-@])/g, "$1$2'$3");
+  return /[",\n\r;\t]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(rows: (string | number | null | undefined)[][]): string {

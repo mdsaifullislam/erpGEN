@@ -39,27 +39,67 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES_PER_ACCOUNT = 10;
 const LOGIN_MAX_FAILURES_PER_IP = 30;
 
-async function isLoginThrottled(login: string): Promise<boolean> {
+/**
+ * Reserve a login attempt BEFORE credential verification: under advisory
+ * locks (account, then IP), count recent failures and insert a provisional
+ * failure row. Parallel guesses serialise on the reservation, so the caps
+ * bind bursts too, not just sequential guessing. On success the row flips
+ * to successful and the account's earlier failures are cleared (reset).
+ * Throttled attempts insert nothing, so the window can expire.
+ * DB errors fail open (attemptId null, not throttled) to keep login up.
+ */
+async function reserveLoginAttempt(
+  login: string,
+): Promise<{ throttled: boolean; attemptId: number | null }> {
   const since = new Date(Date.now() - LOGIN_WINDOW_MS);
+  const ip = await clientIp();
+  const h = await headers();
+  const userAgent = h.get('user-agent')?.slice(0, 500) ?? null;
+  // Exclude 2FA-challenge failures; the explicit null arm matters because
+  // NOT (userAgent = ...) drops NULL-userAgent rows in Postgres.
   const base = {
     successful: false,
     createdAt: { gte: since },
-    // Exclude 2FA-challenge failures; the explicit null arm matters because
-    // NOT (userAgent = ...) drops NULL-userAgent rows in Postgres.
     OR: [{ userAgent: null }, { NOT: { userAgent: '2fa-challenge' } }],
   };
   try {
-    const accountFailures = await prisma.loginAttempt.count({ where: { ...base, username: login } });
-    if (accountFailures >= LOGIN_MAX_FAILURES_PER_ACCOUNT) return true;
-    const ip = await clientIp();
-    if (ip) {
-      const ipFailures = await prisma.loginAttempt.count({ where: { ...base, ipAddress: ip } });
-      if (ipFailures >= LOGIN_MAX_FAILURES_PER_IP) return true;
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`login-acct:${login}`}))`;
+      if (ip) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`login-ip:${ip}`}))`;
+      const accountFailures = await tx.loginAttempt.count({ where: { ...base, username: login } });
+      if (accountFailures >= LOGIN_MAX_FAILURES_PER_ACCOUNT) return { throttled: true, attemptId: null };
+      if (ip) {
+        const ipFailures = await tx.loginAttempt.count({ where: { ...base, ipAddress: ip } });
+        if (ipFailures >= LOGIN_MAX_FAILURES_PER_IP) return { throttled: true, attemptId: null };
+      }
+      const row = await tx.loginAttempt.create({
+        data: { username: login, successful: false, ipAddress: ip, userAgent },
+        select: { id: true },
+      });
+      return { throttled: false, attemptId: row.id };
+    });
+  } catch {
+    return { throttled: false, attemptId: null };
+  }
+}
+
+/** Success: flip the reserved row and clear the account's failure history. */
+async function completeLoginAttempt(attemptId: number | null, login: string) {
+  try {
+    if (attemptId !== null) {
+      await prisma.loginAttempt.update({ where: { id: attemptId }, data: { successful: true } });
+      await prisma.loginAttempt.deleteMany({
+        where: {
+          username: login, successful: false,
+          OR: [{ userAgent: null }, { NOT: { userAgent: '2fa-challenge' } }],
+        },
+      });
+    } else {
+      await recordLoginAttempt(login, true);
     }
   } catch {
-    // never let the throttle check break login on a DB hiccup
+    // never let audit logging break login
   }
-  return false;
 }
 
 // Compared against when the account does not exist, so unknown-user and
@@ -76,14 +116,15 @@ export async function loginAction(formData: FormData) {
   const login = String(formData.get('login') ?? '').trim();
   const password = String(formData.get('password') ?? '');
   if (!login || !password) redirect('/login?error=missing');
-  if (await isLoginThrottled(login)) redirect('/login?error=throttled');
+  const reservation = await reserveLoginAttempt(login);
+  if (reservation.throttled) redirect('/login?error=throttled');
   const settings = await getSettings().catch(() => ({} as Record<string, string>));
 
   // Optional LDAP path first when enabled (falls back to local auth on failure).
   if (settings.ldap_enabled === '1') {
     const ldapUser = await ldapAuthenticate(login, password);
     if (ldapUser && ldapUser.activated && !ldapUser.deletedAt) {
-      await recordLoginAttempt(login, true);
+      await completeLoginAttempt(reservation.attemptId, login);
       await finishLogin(ldapUser.id, ldapUser.username);
       redirect('/');
     }
@@ -99,10 +140,11 @@ export async function loginAction(formData: FormData) {
   // bad credentials, and the bcrypt compare runs either way (timing).
   const passwordOk = await verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
   if (!user || !user.activated || !passwordOk) {
-    await recordLoginAttempt(login, false);
+    // The reserved provisional row already records this failure.
+    if (reservation.attemptId === null) await recordLoginAttempt(login, false);
     redirect('/login?error=invalid');
   }
-  await recordLoginAttempt(login, true);
+  await completeLoginAttempt(reservation.attemptId, login);
 
   const twoFactorSetting = settings.two_factor_setting || 'optional';
   if (user!.twoFactorEnabled && user!.twoFactorSecret && twoFactorSetting !== 'disabled') {

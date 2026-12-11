@@ -71,6 +71,62 @@ export const MAX_BACKUP_ROWS = 200_000;
 const KNOWN_TABLES = new Set(TABLES.map(([key]) => key));
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+// Scalar fields per backup table (mirrors prisma/schema.prisma). Restore
+// passes rows to Prisma create(), so anything outside this list — above
+// all nested relation objects like assignedTo:{create:{role:'superadmin'}}
+// — must be rejected, not smuggled past validation as extra writes.
+const TABLE_FIELDS: Record<string, string[]> = {
+  settings: ["key", "value"],
+  groups: ["id", "name", "permissions", "createdAt", "updatedAt"],
+  statusLabels: ["id", "name", "type", "color", "isDefault", "showInNav", "notes", "createdAt", "updatedAt"],
+  categories: ["id", "name", "type", "eulaText", "requireAcceptance", "checkinEmail", "useDefaultEula", "imageUrl", "createdAt", "updatedAt"],
+  manufacturers: ["id", "name", "url", "supportUrl", "supportPhone", "supportEmail", "imageUrl", "notes", "createdAt", "updatedAt"],
+  suppliers: ["id", "name", "contactName", "email", "phone", "fax", "address", "city", "state", "country", "zip", "notes", "createdAt", "updatedAt"],
+  locations: ["id", "name", "parentId", "currency", "address", "city", "state", "country", "zip", "imageUrl", "createdAt", "updatedAt"],
+  companies: ["id", "name", "imageUrl", "createdAt", "updatedAt"],
+  departments: ["id", "name", "locationId", "managerId", "notes", "createdAt", "updatedAt"],
+  depreciations: ["id", "name", "months", "floor", "createdAt", "updatedAt"],
+  fieldsets: ["id", "name", "notes", "createdAt", "updatedAt"],
+  customFields: ["id", "fieldsetId", "name", "element", "fieldValues", "format", "helpText", "required", "isUnique", "showInList", "encrypted", "includeInEmails", "showInRequestable", "createdAt", "updatedAt"],
+  users: ["id", "username", "email", "name", "passwordHash", "role", "jobTitle", "phone", "employeeNum", "avatarUrl", "notes", "displayName", "startDate", "endDate", "vip", "remote", "autoAssignLicenses", "lastLoginAt", "twoFactorSecret", "twoFactorEnabled", "language", "darkMode", "uuid", "activated", "departmentId", "locationId", "companyId", "managerId", "deletedAt", "createdAt", "updatedAt"],
+  groupUsers: ["userId", "groupId"],
+  models: ["id", "name", "modelNumber", "categoryId", "manufacturerId", "fieldsetId", "depreciationId", "eolMonths", "minQty", "notes", "imageUrl", "requestable", "createdAt", "updatedAt"],
+  assets: ["id", "name", "assetTag", "serial", "modelId", "statusId", "supplierId", "companyId", "locationId", "assignedToId", "assignedLocationId", "assignedAssetId", "checkoutToType", "purchaseDate", "purchaseCost", "orderNumber", "warrantyMonths", "requestable", "byod", "uuid", "imageUrl", "notes", "customFields", "lastCheckoutAt", "lastCheckinAt", "expectedCheckin", "lastAuditDate", "nextAuditDate", "deletedAt", "createdById", "createdAt", "updatedAt"],
+  licenses: ["id", "name", "productKey", "categoryId", "manufacturerId", "supplierId", "companyId", "depreciationId", "seats", "purchaseDate", "purchaseCost", "expirationDate", "terminationDate", "licensedToName", "licensedToEmail", "reassignable", "maintained", "minQty", "currency", "notes", "createdAt", "updatedAt"],
+  licenseSeats: ["id", "licenseId", "assetId", "assignedToId", "notes", "createdAt", "updatedAt"],
+  accessories: ["id", "name", "categoryId", "manufacturerId", "supplierId", "locationId", "companyId", "modelNumber", "qty", "minQty", "purchaseDate", "purchaseCost", "currency", "orderNumber", "imageUrl", "notes", "requestable", "archived", "deletedAt", "createdAt", "updatedAt"],
+  accessoryCheckouts: ["id", "accessoryId", "assignedToId", "qty", "note", "checkedOutAt", "checkedInAt", "createdById"],
+  components: ["id", "name", "serial", "categoryId", "locationId", "companyId", "qty", "minQty", "purchaseDate", "purchaseCost", "currency", "orderNumber", "imageUrl", "notes", "archived", "deletedAt", "createdAt", "updatedAt"],
+  componentAssets: ["id", "componentId", "assetId", "qty", "assignedAt"],
+  consumables: ["id", "name", "categoryId", "manufacturerId", "supplierId", "locationId", "companyId", "modelNumber", "itemNo", "qty", "minQty", "purchaseDate", "purchaseCost", "currency", "orderNumber", "deletedAt", "imageUrl", "notes", "requestable", "createdAt", "updatedAt"],
+  consumableAssignments: ["id", "consumableId", "assignedToId", "qty", "note", "createdById", "createdAt"],
+  kits: ["id", "name", "categoryId", "notes", "createdAt", "updatedAt"],
+  kitModels: ["id", "kitId", "modelId", "qty"],
+  kitLicenses: ["id", "kitId", "licenseId", "qty"],
+  kitAccessories: ["id", "kitId", "accessoryId", "qty"],
+  kitConsumables: ["id", "kitId", "consumableId", "qty"],
+  kitComponents: ["id", "kitId", "componentId", "qty"],
+  maintenanceTypes: ["id", "name", "createdAt", "updatedAt"],
+  maintenances: ["id", "assetId", "typeId", "title", "supplierId", "responsibleId", "startDate", "expectedCompletion", "completionDate", "warrantyImprovement", "url", "cost", "notes", "repeat", "createdById", "createdAt", "updatedAt"],
+  acceptances: ["id", "assetId", "assignedToId", "acceptedAt", "declinedAt", "signatureName", "note", "createdAt"],
+  requests: ["id", "itemType", "itemId", "itemName", "qty", "note", "startDate", "endDate", "status", "requestedById", "fulfilledById", "createdAt", "updatedAt"],
+  actionLogs: ["id", "userId", "actionType", "itemType", "itemId", "itemLabel", "targetType", "targetId", "targetLabel", "note", "createdAt"],
+};
+
+// Json columns: object/array values allowed here (deep-checked), nowhere else.
+const JSON_FIELDS: Record<string, Set<string>> = {
+  groups: new Set(['permissions']),
+  assets: new Set(['customFields']),
+};
+
+function deepForbidden(v: unknown): boolean {
+  if (Array.isArray(v)) return v.some(deepForbidden);
+  if (isPlainRecord(v)) {
+    return Object.entries(v).some(([k, val]) => FORBIDDEN_KEYS.has(k) || deepForbidden(val));
+  }
+  return typeof v === 'number' && !Number.isFinite(v);
+}
+
 function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -93,8 +149,11 @@ export function validateBackup(v: unknown): string | null {
   for (const key of Object.keys(data)) {
     if (!KNOWN_TABLES.has(key)) return `Backup contains unknown table "${key}".`;
   }
-  if (!Array.isArray(data.users) || !Array.isArray(data.assets)) {
-    return 'Backup is missing its users/assets tables.';
+  // buildBackup always emits every table; a backup missing any of them is
+  // truncated/crafted, and restore (delete-all, re-insert present) would
+  // silently wipe the missing tables. Require all of them.
+  for (const [key] of TABLES) {
+    if (!Array.isArray(data[key])) return `Backup is missing its "${key}" table.`;
   }
   let totalRows = 0;
   for (const [key, rows] of Object.entries(data)) {
@@ -104,8 +163,20 @@ export function validateBackup(v: unknown): string | null {
     const seenIds = new Set<unknown>();
     for (const row of rows) {
       if (!isPlainRecord(row)) return `Backup table "${key}" contains a non-object row.`;
+      const allowed = TABLE_FIELDS[key];
       for (const [field, value] of Object.entries(row)) {
         if (FORBIDDEN_KEYS.has(field)) return `Backup table "${key}" contains a forbidden field "${field}".`;
+        if (allowed && !allowed.includes(field)) {
+          return `Backup table "${key}" contains unknown field "${field}".`;
+        }
+        if (JSON_FIELDS[key]?.has(field)) {
+          if (deepForbidden(value)) {
+            return `Backup table "${key}" contains a forbidden value in "${field}".`;
+          }
+        } else if (value !== null && typeof value === 'object') {
+          // Nested relation writes / arrays are not scalar column values.
+          return `Backup table "${key}" field "${field}" is not a scalar value.`;
+        }
         if (typeof value === 'number' && !Number.isFinite(value)) {
           return `Backup table "${key}" contains a non-finite number.`;
         }
@@ -129,11 +200,25 @@ export function validateBackup(v: unknown): string | null {
     if (u.role !== undefined && !['superadmin', 'admin', 'user'].includes(u.role as string)) {
       return `Backup user "${String(u.username)}" has an unknown role.`;
     }
-    if (usernames.has(u.username as string) || emails.has(u.email as string)) {
-      return 'Backup contains duplicate usernames/emails.';
+    const uname = (u.username as string).toLowerCase();
+    const email = (u.email as string).toLowerCase();
+    // Case variants and username/email cross-collisions make the
+    // OR:[{username},{email}] login lookup ambiguous after restore.
+    if (usernames.has(uname) || emails.has(email) || usernames.has(email) || emails.has(uname)) {
+      return 'Backup contains duplicate or colliding usernames/emails.';
     }
-    usernames.add(u.username as string);
-    emails.add(u.email as string);
+    usernames.add(uname);
+    emails.add(email);
+  }
+  // Anti-lockout: at least one usable superadmin must survive the restore.
+  const usableAdmin = users.some((u) =>
+    u.role === 'superadmin'
+    && u.activated !== false
+    && !u.deletedAt
+    && typeof u.passwordHash === 'string'
+    && /^\$2[aby]\$\d{2}\$/.test(u.passwordHash));
+  if (!usableAdmin) {
+    return 'Backup contains no activated superadmin with a valid password hash — restoring it would lock everyone out.';
   }
   return null;
 }
@@ -160,12 +245,34 @@ export async function restoreBackup(backup: BackupFile): Promise<{ tables: numbe
     for (const [, delegate] of [...TABLES].reverse()) {
       await tx[delegate].deleteMany();
     }
+    // Self-references (and departments.managerId -> users, inserted later)
+    // can point at rows not yet inserted; null them on create and patch
+    // them in a second pass once every table exists.
+    const DEFERRED_FKS: Record<string, string[]> = {
+      users: ['managerId'],
+      locations: ['parentId'],
+      assets: ['assignedAssetId'],
+      departments: ['managerId'],
+    };
+    const deferred: { delegate: string; id: unknown; patch: Record<string, unknown> }[] = [];
     for (const [key, delegate] of TABLES) {
       const records = data[key] ?? [];
       for (const rec of records) {
-        await tx[delegate].create({ data: rec });
+        const defer = DEFERRED_FKS[key]?.filter((f) => rec[f] != null) ?? [];
+        if (defer.length === 0) {
+          await tx[delegate].create({ data: rec });
+        } else {
+          const patch: Record<string, unknown> = {};
+          const dataRec = { ...rec };
+          for (const f of defer) { patch[f] = rec[f]; dataRec[f] = null; }
+          await tx[delegate].create({ data: dataRec });
+          deferred.push({ delegate, id: rec.id, patch });
+        }
         rows++;
       }
+    }
+    for (const d of deferred) {
+      await tx[d.delegate].update({ where: { id: d.id }, data: d.patch });
     }
   }, { timeout: 120000 });
   // Restored rows carry explicit ids — resync the serial sequences so new rows don't collide.
