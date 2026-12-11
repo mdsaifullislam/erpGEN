@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { prisma } from './prisma';
+import { getSetting } from './settings';
 
 export async function apiUser(req: Request) {
   const auth = req.headers.get('authorization') ?? '';
@@ -9,6 +10,8 @@ export async function apiUser(req: Request) {
   const row = await prisma.apiToken.findUnique({ where: { tokenHash }, include: { user: true } });
   if (!row || row.user.deletedAt || !row.user.activated) return null;
   if (row.expiresAt && row.expiresAt < new Date()) return null;
+  if (!(row.user.twoFactorEnabled && row.user.twoFactorSecret)
+    && (await getSetting('two_factor_setting').catch(() => 'optional')) === 'required') return null;
   await prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } }).catch(() => null);
   return row.user;
 }

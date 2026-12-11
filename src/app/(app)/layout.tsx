@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getSessionUserId } from '@/lib/auth';
 import { getSettings } from '@/lib/settings';
 import { getNotifications } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
@@ -12,7 +12,12 @@ export const dynamic = 'force-dynamic';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
-  if (!user) redirect('/login');
+  if (!user) {
+    // A live session that getCurrentUser rejected is a required-2FA user who
+    // has not enrolled yet — send them to enrolment, not back to login.
+    if (await getSessionUserId()) redirect('/login/2fa-enrol');
+    redirect('/login');
+  }
   const settings = await getSettings();
 
   const [assetCount, deployedCount, readyCount, pendingRequests, unaccepted, notifications] =

@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import { getSettings } from '@/lib/settings';
 import { prisma } from '@/lib/prisma';
-import { newTotpSecret, totpUri, totpQrDataUrl } from '@/lib/twofactor';
+import { newTotpSecret, totpUri, totpQrDataUrl, encryptTotpSecret, decryptTotpSecret } from '@/lib/twofactor';
 import { startEnrolmentAction, confirmEnrolmentAction, disableTwoFactorAction } from '@/lib/actions/twofactor';
 import PageHeader from '@/components/PageHeader';
 
@@ -15,14 +15,15 @@ export default async function TwoFactorPage({ searchParams }: { searchParams: Pr
   const settings = await getSettings();
 
   // Generate a pending secret on first visit so the QR can be shown.
-  let secret = user.twoFactorSecret;
-  if (!secret) {
-    secret = newTotpSecret();
-    await prisma.user.update({ where: { id: user.id }, data: { twoFactorSecret: secret } });
+  // Stored encrypted at rest; only the decrypted value is shown for enrolment.
+  let stored = user.twoFactorSecret;
+  if (!stored && !user.twoFactorEnabled) {
+    stored = encryptTotpSecret(newTotpSecret());
+    await prisma.user.update({ where: { id: user.id }, data: { twoFactorSecret: stored } });
   }
+  const secret = stored ? decryptTotpSecret(stored) : '';
   const issuer = settings.site_name || 'erpGEN';
-  const uri = totpUri(issuer, user.username, secret);
-  const qr = await totpQrDataUrl(uri);
+  const qr = secret ? await totpQrDataUrl(totpUri(issuer, user.username, secret)) : '';
 
   return (
     <div>
@@ -32,7 +33,8 @@ export default async function TwoFactorPage({ searchParams }: { searchParams: Pr
           Your administrator requires two-factor authentication. Please enrol below.
         </div>
       )}
-      {sp.error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">That code was incorrect. Please try again.</div>}
+      {sp.error === 'required' && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">Two-factor authentication is required by your administrator and cannot be disabled.</div>}
+      {sp.error && sp.error !== 'required' && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">That code was incorrect. Please try again.</div>}
       {sp.enabled && <div className="bg-green-50 border border-green-300 text-green-800 text-sm rounded px-3 py-2 mb-3">Two-factor authentication is now enabled for your account.</div>}
       {sp.disabled && <div className="bg-green-50 border border-green-300 text-green-800 text-sm rounded px-3 py-2 mb-3">Two-factor authentication has been disabled.</div>}
       <div className="card card-blue max-w-2xl">
@@ -71,13 +73,22 @@ export default async function TwoFactorPage({ searchParams }: { searchParams: Pr
             </>
           )}
           {user.twoFactorEnabled && (
-            <form action={disableTwoFactorAction} className="flex gap-2 items-end">
-              <div>
-                <label className="label" htmlFor="code">Current Code (required to disable)</label>
-                <input id="code" name="code" className="input w-40 text-center tracking-[0.3em]" inputMode="numeric" required maxLength={7} placeholder="000000" />
-              </div>
-              <button className="btn btn-default" type="submit">Disable Two-Factor</button>
-            </form>
+            <div className="space-y-4">
+              <form action={disableTwoFactorAction} className="flex gap-2 items-end">
+                <div>
+                  <label className="label" htmlFor="code">Current Code (required to disable)</label>
+                  <input id="code" name="code" className="input w-40 text-center tracking-[0.3em]" inputMode="numeric" required maxLength={7} placeholder="000000" />
+                </div>
+                <button className="btn btn-default" type="submit">Disable Two-Factor</button>
+              </form>
+              <form action={startEnrolmentAction} className="flex gap-2 items-end">
+                <div>
+                  <label className="label" htmlFor="reenrol-code">Current Code (required to re-enrol with a new secret)</label>
+                  <input id="reenrol-code" name="code" className="input w-40 text-center tracking-[0.3em]" inputMode="numeric" required maxLength={7} placeholder="000000" />
+                </div>
+                <button className="btn btn-default" type="submit">Re-enrol</button>
+              </form>
+            </div>
           )}
           <p className="text-xs text-gray-400">
             Recovery: if you lose your authenticator, an administrator can reset your 2FA by clearing the
