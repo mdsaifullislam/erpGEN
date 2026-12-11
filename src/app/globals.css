@@ -44,10 +44,10 @@ body { background: var(--color-content-bg); color: #1f2937; font-family: ui-sans
 .table-striped tbody tr:nth-of-type(odd) { background: #f9f9f9; }
 .table-striped tbody tr:hover { background: #f5f9fc; }
 
-.badge { display: inline-block; padding: .125rem .5rem; border-radius: 9999px; font-size: .75rem; font-weight: 600; color: #fff; }
+.badge { display: inline-block; padding: .125rem .5rem; border-radius: 9999px; font-size: .75rem; font-weight: 600; color: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .link { color: var(--color-snipe-blue); }
 .link:hover { text-decoration: underline; }
-.small-box { border-radius: 2px; color: #fff; position: relative; overflow: hidden; display: block; box-shadow: 0 1px 1px rgba(0,0,0,.1); margin-bottom: 20px; }
+.small-box { border-radius: 2px; color: #fff; position: relative; overflow: hidden; display: block; box-shadow: 0 1px 1px rgba(0,0,0,.1); margin-bottom: 20px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .small-box .inner { padding: 10px; }
 .small-box h3 { font-size: 2.375rem; font-weight: 700; line-height: 1.1; margin: 0 0 10px; white-space: nowrap; }
 .small-box p { font-size: .9375rem; opacity: .95; margin: 0; }
@@ -66,8 +66,9 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
 .sidebar-link.active { background: var(--color-sidebar-hover); color: #fff; border-left: 3px solid var(--color-snipe-blue); }
 
 /* Mobile: wide tables scroll horizontally instead of breaking the layout.
-   (Tables already wrapped in .overflow-x-auto are unaffected.) */
-@media (max-width: 1023px) {
+   (Tables already wrapped in .overflow-x-auto are unaffected.)
+   Scoped to screen so portrait A4 print (~794px) is not treated as mobile. */
+@media screen and (max-width: 1023px) {
   .table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .table th, .table td { white-space: nowrap; }
   .card { overflow-x: auto; }
@@ -104,9 +105,20 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
 [data-theme="dark"] .tabs-nav a { color: #b8c7ce; }
 [data-theme="dark"] .tabs-nav a.active { background: #222d32; color: #fff; border-color: #374850; }
 [data-theme="dark"] footer { color: #8aa4af; }
+[data-theme="dark"] .label { color: #cfd8dc; }
+[data-theme="dark"] .link { color: #7cc4ea; }
+[data-theme="dark"] .link:hover { color: #a8d8f0; }
+[data-theme="dark"] .text-gray-400 { color: #93a7b1 !important; }
 [data-theme="dark"] .text-gray-500, [data-theme="dark"] .text-gray-600, [data-theme="dark"] .text-gray-700 { color: #a7b6bd !important; }
+[data-theme="dark"] .text-gray-800, [data-theme="dark"] .text-gray-900 { color: #e5eaee !important; }
 [data-theme="dark"] .bg-white { background: #222d32 !important; }
-[data-theme="dark"] .bg-gray-50 { background: #2c3b41 !important; }
+[data-theme="dark"] .bg-gray-50, [data-theme="dark"] .bg-gray-100 { background: #2c3b41 !important; }
+[data-theme="dark"] .bg-gray-200 { background: #374850 !important; }
+[data-theme="dark"] .border-gray-200, [data-theme="dark"] .border-gray-300, [data-theme="dark"] .border-gray-400 { border-color: #374850 !important; }
+[data-theme="dark"] .donut-centre-total { fill: #e5eaee; }
+[data-theme="dark"] .donut-centre-label { fill: #a7b6bd; }
+[data-theme="dark"] .chart-track { stroke: #374850; }
+[data-theme="dark"] .chart-empty { fill: #374850; }
 
 /* ================= Global print system (every page & report) =================
    Default: A4 portrait, ~14mm margins, page-number footer via margin boxes
@@ -133,8 +145,22 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
   body { background: #fff !important; }
   /* Chrome: topbar, sidebar, footer, tab bars, and anything marked print-hide */
   header, aside, footer, .tabs-nav, .print-hide { display: none !important; }
-  /* Controls never print: buttons, links styled as buttons, form fields */
-  .btn, button, input, select, textarea { display: none !important; }
+  /* Buttons never print. Form fields print as their plain values (no box,
+     no dropdown arrow) so detail/edit pages keep their data on paper;
+     empty placeholder-only fields (e.g. list search boxes) are hidden. */
+  .btn, button { display: none !important; }
+  input, select, textarea {
+    border: none !important; background: transparent !important; box-shadow: none !important;
+    padding: 0 !important; color: #000 !important; font: inherit;
+    appearance: none; -webkit-appearance: none;
+  }
+  textarea { height: auto !important; overflow: visible !important; resize: none; }
+  input[type="checkbox"], input[type="radio"] {
+    appearance: auto; -webkit-appearance: auto;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  input[type="file"], input[type="submit"], input[type="button"], input[type="reset"],
+  input:placeholder-shown { display: none !important; }
   main { padding: 0 !important; margin: 0 !important; }
   a { color: #000 !important; text-decoration: none !important; }
   .card { box-shadow: none !important; border: 1px solid #d0d0d0 !important; border-top: 1px solid #d0d0d0 !important; }
@@ -143,8 +169,12 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
   .print-header-title { font-size: 16px; font-weight: 700; }
   .print-header-meta { font-size: 10px; color: #555; margin-top: 2px; }
   body:has(.print-area) .print-header { display: none !important; }
+  /* Nothing scroll-clips on paper: tables and cards print at full size. */
+  .card, .overflow-x-auto { overflow: visible !important; }
+  .badge, .small-box, .tabs-nav .count { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   /* Tables: compact, bordered, header row repeats, rows never split */
-  .table { font-size: 11px; width: 100%; border-collapse: collapse; }
+  .table { display: table; overflow: visible; font-size: 11px; width: 100%; border-collapse: collapse; }
+  .table th, .table td { white-space: normal; }
   .table th, .table td { border: 1px solid #c9c9c9 !important; padding: 4px 6px; }
   .table thead { display: table-header-group; }
   .table tfoot { display: table-footer-group; }
@@ -155,4 +185,7 @@ a.small-box:hover .small-box-footer { color: #fff; background: rgba(0,0,0,.15); 
   [data-theme="dark"] .card { background: #fff !important; color: #000 !important; }
   [data-theme="dark"] .table th { background: #f0f0f0 !important; color: #000 !important; }
   [data-theme="dark"] .table-striped tbody tr:nth-of-type(odd) { background: #fff !important; }
+  [data-theme="dark"] .label { color: #000; }
+  [data-theme="dark"] .donut-centre-total { fill: #000; }
+  [data-theme="dark"] .donut-centre-label { fill: #555; }
 }
