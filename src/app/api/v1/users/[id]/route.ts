@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +11,7 @@ const select = {
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'users.view')) return forbidden();
   const { id } = await params;
   const found = await prisma.user.findUnique({ where: { id: parseInt(id, 10) }, select });
   if (!found) return Response.json({ status: 'error', messages: 'User not found' }, { status: 404 });
@@ -20,7 +21,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'users.delete')) return forbidden();
   const { id } = await params;
-  await prisma.user.update({ where: { id: parseInt(id, 10) }, data: { deletedAt: new Date() } });
+  const targetId = parseInt(id, 10);
+  if (targetId === user.id) return forbidden();
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { role: true } });
+  if (!target) return Response.json({ status: 'error', messages: 'User not found' }, { status: 404 });
+  if (target.role === 'superadmin' && user.role !== 'superadmin') return forbidden();
+  await prisma.user.update({ where: { id: targetId }, data: { deletedAt: new Date() } });
   return Response.json({ status: 'success', messages: 'User deleted' });
 }

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan } from '@/lib/api-auth';
 import { logAction } from '@/lib/log';
 
 export const dynamic = 'force-dynamic';
@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'assets.checkin')) return forbidden();
   const { id } = await params;
   const assetId = parseInt(id, 10);
   const body = await req.json().catch(() => ({}));

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan } from '@/lib/api-auth';
 import { logAction } from '@/lib/log';
 import { nextAssetTag } from '@/lib/settings';
 
@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'assets.view')) return forbidden();
   const url = new URL(req.url);
   const limit = Math.min(200, parseInt(url.searchParams.get('limit') ?? '50', 10) || 50);
   const offset = parseInt(url.searchParams.get('offset') ?? '0', 10) || 0;
@@ -29,6 +30,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'assets.create')) return forbidden();
   const body = await req.json().catch(() => null);
   if (!body?.name || !body?.model_id || !body?.status_id) {
     return Response.json({ status: 'error', messages: 'name, model_id and status_id are required' }, { status: 422 });

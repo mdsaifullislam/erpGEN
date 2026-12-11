@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan } from '@/lib/api-auth';
 import { logAction } from '@/lib/log';
 
 export const dynamic = 'force-dynamic';
@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'assets.view')) return forbidden();
   const { id } = await params;
   const asset = await prisma.asset.findUnique({
     where: { id: parseInt(id, 10) },
@@ -19,6 +20,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'assets.edit')) return forbidden();
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -38,6 +40,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'assets.delete')) return forbidden();
   const { id } = await params;
   const asset = await prisma.asset.update({ where: { id: parseInt(id, 10) }, data: { deletedAt: new Date() } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})`, note: 'API' });

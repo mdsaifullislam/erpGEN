@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { randomBytes, createHash } from 'crypto';
 import { prisma } from '../prisma';
@@ -823,14 +824,27 @@ export async function saveSettingsAction(keys: string[], formData: FormData) {
   redirect('/admin?saved=1');
 }
 
+export const NEW_API_TOKEN_COOKIE = 'erpgen_new_api_token';
+const API_TOKEN_TTL_DAYS = 90;
+
 export async function createApiTokenAction(formData: FormData) {
-  const me = await getCurrentUser();
-  if (!me) throw new Error('Unauthorized');
+  const me = await requirePermission('self.api_tokens');
   const name = str(formData.get('name')) ?? 'Token';
   const plain = randomBytes(32).toString('hex');
   const tokenHash = createHash('sha256').update(plain).digest('hex');
-  await prisma.apiToken.create({ data: { userId: me.id, name, tokenHash } });
-  redirect(`/account/api-tokens?created=${plain}`);
+  const expiresAt = new Date(Date.now() + API_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+  await prisma.apiToken.create({ data: { userId: me.id, name, tokenHash, expiresAt } });
+  // Deliver the plaintext via a short-lived httpOnly flash cookie scoped to the
+  // tokens page — never in the redirect URL (browser history / server logs).
+  const jar = await cookies();
+  jar.set(NEW_API_TOKEN_COOKIE, plain, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/account/api-tokens',
+    maxAge: 120,
+  });
+  redirect('/account/api-tokens');
 }
 
 export async function revokeApiTokenAction(id: number) {

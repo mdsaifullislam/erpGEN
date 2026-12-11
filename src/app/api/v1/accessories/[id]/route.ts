@@ -1,11 +1,12 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'accessories.view')) return forbidden();
   const { id } = await params;
   const accessory = await prisma.accessory.findUnique({
     where: { id: parseInt(id, 10) },
@@ -19,6 +20,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'accessories.delete')) return forbidden();
   const { id } = await params;
   await prisma.accessory.delete({ where: { id: parseInt(id, 10) } });
   return Response.json({ status: 'success', messages: 'Accessory deleted' });

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan } from '@/lib/api-auth';
 import { logAction } from '@/lib/log';
 
 export const dynamic = 'force-dynamic';
@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'licenses.view')) return forbidden();
   const licenses = await prisma.license.findMany({
     include: { category: true, manufacturer: true, licenseSeats: true },
     orderBy: { id: 'asc' },
@@ -22,6 +23,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'licenses.create')) return forbidden();
   const body = await req.json().catch(() => null);
   if (!body?.name) return Response.json({ status: 'error', messages: 'name is required' }, { status: 422 });
   const seats = Number(body.seats ?? 1);

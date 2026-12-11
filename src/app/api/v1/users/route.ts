@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { apiUser, unauthorized } from '@/lib/api-auth';
+import { apiUser, unauthorized, forbidden, apiCan, apiIsAdmin } from '@/lib/api-auth';
 import { hashPassword } from '@/lib/auth';
 import { logAction } from '@/lib/log';
 
@@ -13,6 +13,7 @@ const select = {
 export async function GET(req: Request) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'users.view')) return forbidden();
   const users = await prisma.user.findMany({ where: { deletedAt: null }, select, orderBy: { id: 'asc' }, take: 200 });
   return Response.json({ status: 'success', total: users.length, rows: users });
 }
@@ -20,17 +21,22 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await apiUser(req);
   if (!user) return unauthorized();
+  if (!apiCan(user, 'users.create')) return forbidden();
   const body = await req.json().catch(() => null);
   if (!body?.name || !body?.username || !body?.email) {
     return Response.json({ status: 'error', messages: 'name, username and email are required' }, { status: 422 });
   }
+  // Role assignment via the API is admin-only; creating a superadmin requires being one.
+  const requestedRole = ['superadmin', 'admin', 'user'].includes(body.role) ? body.role : 'user';
+  if (requestedRole !== 'user' && !apiIsAdmin(user)) return forbidden();
+  if (requestedRole === 'superadmin' && user.role !== 'superadmin') return forbidden();
   const created = await prisma.user.create({
     data: {
       name: String(body.name),
       username: String(body.username),
       email: String(body.email),
       passwordHash: await hashPassword(body.password ? String(body.password) : 'password'),
-      role: ['superadmin', 'admin', 'user'].includes(body.role) ? body.role : 'user',
+      role: requestedRole,
       jobTitle: body.job_title ?? null,
       phone: body.phone ?? null,
       employeeNum: body.employee_num ?? null,
