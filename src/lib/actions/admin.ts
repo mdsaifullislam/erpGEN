@@ -7,7 +7,7 @@ import { requirePermission, destroySession, getCurrentUser } from '../auth';
 import { setSetting } from '../settings';
 import { storeFile } from '../files';
 import { logAction } from '../log';
-import { buildBackup, restoreBackup, isBackupFile, type BackupFile } from '../backup';
+import { buildBackup, restoreBackup, isBackupFile, MAX_BACKUP_UPLOAD_BYTES, type BackupFile } from '../backup';
 
 /* ---------------- Backups ---------------- */
 
@@ -53,6 +53,7 @@ export async function restoreUploadedBackupAction(formData: FormData) {
   if (user.role !== 'superadmin') throw new Error('Only a superadmin can restore a backup.');
   const file = formData.get('backupFile');
   if (!(file instanceof File) || file.size === 0) redirect('/admin/backups?error=missing');
+  if (file!.size > MAX_BACKUP_UPLOAD_BYTES) redirect('/admin/backups?error=toobig');
   let parsed: unknown;
   try {
     parsed = JSON.parse(await file!.text());

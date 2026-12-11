@@ -43,8 +43,13 @@ export function str(v: FormDataEntryValue | null): string | null {
 
 export function csvEscape(v: unknown): string {
   if (v === null || v === undefined) return '';
-  const s = String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = String(v);
+  // Formula injection: a string cell starting (after optional whitespace)
+  // with =, +, -, @, tab or CR is executed as a formula by spreadsheet apps.
+  // Prefix with a single quote to neutralise. Numeric cells are untouched,
+  // so negative amounts still export as numbers.
+  if (typeof v === 'string' && /^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(rows: (string | number | null | undefined)[][]): string {

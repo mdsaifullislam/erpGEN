@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             {settings?.login_text ? <p className="text-sm text-gray-500">{settings.login_text}</p> : null}
             {error && (
               <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2">
-                {error === 'invalid' ? 'Invalid username or password.' : 'Please enter your username and password.'}
+                {error === 'invalid' ? 'Invalid username or password.' : error === 'throttled' ? 'Too many failed attempts. Please wait 15 minutes and try again.' : 'Please enter your username and password.'}
               </div>
             )}
             {reset && (

@@ -30,7 +30,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
         </form>
       </PageHeader>
       {sp.created && <div className="bg-green-50 border border-green-300 text-green-800 text-sm rounded px-3 py-2 mb-3">Backup generated and stored.</div>}
-      {sp.error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{sp.error === 'missing' ? 'Please choose a backup file to upload.' : 'That file is not a valid erpGEN backup.'}</div>}
+      {sp.error && <div className="bg-red-50 border border-red-300 text-red-700 text-sm rounded px-3 py-2 mb-3">{sp.error === 'missing' ? 'Please choose a backup file to upload.' : sp.error === 'toobig' ? 'That backup file is too large to restore (25 MB limit).' : 'That file is not a valid erpGEN backup.'}</div>}
       <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 text-sm rounded px-3 py-2 mb-3">
         ⚠️ <strong>Restoring a backup replaces the entire database</strong> (all users, assets and settings) with the
         backup&apos;s contents and logs out every user, including you. Uploaded files and API tokens are not part of
