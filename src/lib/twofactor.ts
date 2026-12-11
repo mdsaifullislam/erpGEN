@@ -2,8 +2,8 @@ import { generateSecret, generateURI, generateSync, verifySync } from 'otplib';
 import QRCode from 'qrcode';
 import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
+import { getSessionSecret } from './auth';
 
-const secret = new TextEncoder().encode(process.env.SESSION_SECRET || 'dev-secret-change-me');
 export const PENDING_2FA_COOKIE = 'erpgen_pending_2fa';
 
 export function newTotpSecret(): string {
@@ -40,7 +40,7 @@ export async function setPendingTwoFactor(userId: number) {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('5m')
-    .sign(secret);
+    .sign(getSessionSecret());
   const jar = await cookies();
   jar.set(PENDING_2FA_COOKIE, token, {
     httpOnly: true, sameSite: 'lax',
@@ -54,7 +54,7 @@ export async function getPendingTwoFactorUserId(): Promise<number | null> {
   const token = jar.get(PENDING_2FA_COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, getSessionSecret());
     return payload.stage === '2fa' && typeof payload.uid === 'number' ? payload.uid : null;
   } catch {
     return null;
