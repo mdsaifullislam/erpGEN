@@ -20,8 +20,15 @@ export default function Sidebar({
 
   useEffect(() => {
     const toggle = () => setMobileOpen((v) => !v);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
     document.addEventListener('erpgen:toggle-sidebar', toggle);
-    return () => document.removeEventListener('erpgen:toggle-sidebar', toggle);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('erpgen:toggle-sidebar', toggle);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   const badge = (n: number) =>
@@ -41,14 +48,14 @@ export default function Sidebar({
       <aside
         className={`w-56 shrink-0 bg-[#222d32] min-h-full print:hidden
           fixed inset-y-0 left-0 z-50 transform transition-transform duration-200 overflow-y-auto
-          ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
+          ${mobileOpen ? 'translate-x-0 visible' : '-translate-x-full invisible'} lg:visible
           lg:static lg:z-auto lg:translate-x-0 lg:overflow-visible`}
       >
         <div className="flex items-center justify-between px-4 pt-3 lg:hidden">
           <span className="text-[#b8c7ce] font-semibold text-sm">Menu</span>
           <button type="button" className="text-[#b8c7ce] text-xl leading-none px-1" aria-label="Close menu" onClick={() => setMobileOpen(false)}>✕</button>
         </div>
-        <nav className="py-3" onClick={closeOnMobile}>
+        <nav aria-label="Primary" className="py-3" onClick={closeOnMobile}>
           <Link href="/" className="sidebar-link">📊 Dashboard</Link>
           <details open>
             <summary className="sidebar-link cursor-pointer list-none">💻 Assets {badge(assetCount)}</summary>

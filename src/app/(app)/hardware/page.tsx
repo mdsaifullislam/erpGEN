@@ -7,13 +7,15 @@ import { getSettings } from '@/lib/settings';
 import ColumnChooser from '@/components/ColumnChooser';
 import { bulkCheckoutAction, bulkCheckinAction, bulkEditAction, bulkDeleteAction, bulkLabelsAction } from '@/lib/actions/assets';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import Pagination from '@/components/Pagination';
+import { parsePagination, paginate } from '@/lib/pagination';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HardwareListPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; tag?: string; filter?: string; status?: string; category?: string; model?: string; location?: string; company?: string; supplier?: string; department?: string }>;
+  searchParams: Promise<{ q?: string; tag?: string; filter?: string; status?: string; category?: string; model?: string; location?: string; company?: string; supplier?: string; department?: string; page?: string; pageSize?: string }>;
 }) {
   const sp = await searchParams;
   const [me, settings] = await Promise.all([getCurrentUser(), getSettings()]);
@@ -54,16 +56,7 @@ export default async function HardwareListPage({
       { serial: { contains: sp.q, mode: 'insensitive' } },
     ];
   }
-  const [assetsRaw, statuses, categories, models, locations, users, companies, suppliers, departments, listFields] = await Promise.all([
-    prisma.asset.findMany({
-      where,
-      include: {
-        model: { include: { category: true, manufacturer: true, depreciation: true } },
-        status: true, location: true, assignedTo: true, company: true, supplier: true,
-      },
-      orderBy: { id: 'desc' },
-      take: 500,
-    }),
+  const lookupsPromise = Promise.all([
     prisma.statusLabel.findMany({ orderBy: { id: 'asc' } }),
     prisma.category.findMany({ where: { type: { in: ['asset', 'model'] } }, orderBy: { name: 'asc' } }),
     prisma.assetModel.findMany({ orderBy: { name: 'asc' } }),
@@ -75,14 +68,56 @@ export default async function HardwareListPage({
     prisma.customField.findMany({ where: { showInList: true }, orderBy: { id: 'asc' } }),
   ]);
 
-  const assets = sp.filter === 'past-eol'
-    ? assetsRaw.filter((a) => {
+  const requested = parsePagination(sp);
+  const assetInclude = {
+    model: { include: { category: true, manufacturer: true, depreciation: true } },
+    status: true, location: true, assignedTo: true, company: true, supplier: true,
+  } as const;
+  let meta;
+  let assets;
+  if (sp.filter === 'past-eol') {
+    // EOL is derived (purchaseDate + model.eolMonths), so it cannot be a
+    // plain where clause. Filtering after `take: 500` (the old code) gave
+    // wrong results past 500 rows; instead scan only id/purchaseDate/eolMonths
+    // for candidates, paginate the matching ids, then load that page in full.
+    const candidates = await prisma.asset.findMany({
+      where: {
+        ...where,
+        purchaseDate: { not: null },
+        model: { ...(where.model ?? {}), eolMonths: { not: null } },
+      },
+      select: { id: true, purchaseDate: true, model: { select: { eolMonths: true } } },
+      orderBy: { id: 'desc' },
+    });
+    const pastEolIds = candidates
+      .filter((a) => {
         if (!a.purchaseDate || !a.model.eolMonths) return false;
         const eol = new Date(a.purchaseDate);
         eol.setMonth(eol.getMonth() + a.model.eolMonths);
         return eol < now;
       })
-    : assetsRaw;
+      .map((a) => a.id);
+    meta = paginate(pastEolIds.length, requested);
+    const pageIds = pastEolIds.slice(meta.skip, meta.skip + meta.take);
+    const rows = await prisma.asset.findMany({
+      where: { id: { in: pageIds } },
+      include: assetInclude,
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    assets = pageIds.map((id) => byId.get(id)).filter((r) => r !== undefined);
+  } else {
+    const total = await prisma.asset.count({ where });
+    meta = paginate(total, requested);
+    assets = await prisma.asset.findMany({
+      where,
+      include: assetInclude,
+      orderBy: { id: 'desc' },
+      skip: meta.skip,
+      take: meta.take,
+    });
+  }
+  const [statuses, categories, models, locations, users, companies, suppliers, departments, listFields] =
+    await lookupsPromise;
 
   const titles: Record<string, string> = {
     deployed: 'Deployed Assets', ready: 'Ready to Deploy', pending: 'Pending Assets',
@@ -115,40 +150,41 @@ export default async function HardwareListPage({
       </div>
 
       <form method="get" className="card mb-3 print-hide">
+          <input type="hidden" name="pageSize" value={meta.pageSize} />
         <div className="card-body flex flex-wrap gap-2 items-end">
-          <div><label className="label">Search</label><input name="q" defaultValue={sp.q ?? ''} className="input w-48" placeholder="Name, tag, serial" /></div>
-          <div><label className="label">Status</label>
-            <select name="status" className="input w-40" defaultValue={sp.status ?? ''}>
+          <div><label className="label" htmlFor="hw-q">Search</label><input id="hw-q" name="q" defaultValue={sp.q ?? ''} className="input w-48" placeholder="Name, tag, serial" /></div>
+          <div><label className="label" htmlFor="hw-status">Status</label>
+            <select id="hw-status" name="status" className="input w-40" defaultValue={sp.status ?? ''}>
               <option value="">All</option>
               {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></div>
-          <div><label className="label">Category</label>
-            <select name="category" className="input w-40" defaultValue={sp.category ?? ''}>
+          <div><label className="label" htmlFor="hw-category">Category</label>
+            <select id="hw-category" name="category" className="input w-40" defaultValue={sp.category ?? ''}>
               <option value="">All</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></div>
-          <div><label className="label">Model</label>
-            <select name="model" className="input w-44" defaultValue={sp.model ?? ''}>
+          <div><label className="label" htmlFor="hw-model">Model</label>
+            <select id="hw-model" name="model" className="input w-44" defaultValue={sp.model ?? ''}>
               <option value="">All</option>
               {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select></div>
-          <div><label className="label">Location</label>
-            <select name="location" className="input w-40" defaultValue={sp.location ?? ''}>
+          <div><label className="label" htmlFor="hw-location">Location</label>
+            <select id="hw-location" name="location" className="input w-40" defaultValue={sp.location ?? ''}>
               <option value="">All</option>
               {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select></div>
-          <div><label className="label">Company</label>
-            <select name="company" className="input w-40" defaultValue={sp.company ?? ''}>
+          <div><label className="label" htmlFor="hw-company">Company</label>
+            <select id="hw-company" name="company" className="input w-40" defaultValue={sp.company ?? ''}>
               <option value="">All</option>
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></div>
-          <div><label className="label">Supplier</label>
-            <select name="supplier" className="input w-40" defaultValue={sp.supplier ?? ''}>
+          <div><label className="label" htmlFor="hw-supplier">Supplier</label>
+            <select id="hw-supplier" name="supplier" className="input w-40" defaultValue={sp.supplier ?? ''}>
               <option value="">All</option>
               {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></div>
-          <div><label className="label">Department</label>
-            <select name="department" className="input w-40" defaultValue={sp.department ?? ''}>
+          <div><label className="label" htmlFor="hw-department">Department</label>
+            <select id="hw-department" name="department" className="input w-40" defaultValue={sp.department ?? ''}>
               <option value="">All</option>
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select></div>
@@ -161,36 +197,36 @@ export default async function HardwareListPage({
       <form>
         <div className="card mb-3 print-hide">
           <div className="card-body flex flex-wrap gap-2 items-end">
-            <div><label className="label">Bulk checkout to</label>
-              <select name="bulkTargetType" className="input w-32">
+            <div><label className="label" htmlFor="hw-bulk-type">Bulk checkout to</label>
+              <select id="hw-bulk-type" name="bulkTargetType" className="input w-32">
                 <option value="user">User</option>
                 <option value="location">Location</option>
                 <option value="asset">Asset</option>
               </select></div>
-            <div><label className="label">User</label>
-              <select name="assignedUserId" className="input w-48">
+            <div><label className="label" htmlFor="hw-bulk-user">User</label>
+              <select id="hw-bulk-user" name="assignedUserId" className="input w-48">
                 <option value="">— Select user —</option>
                 {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </select></div>
-            <div><label className="label">Location</label>
-              <select name="assignedLocationId" className="input w-44">
+            <div><label className="label" htmlFor="hw-bulk-location">Location</label>
+              <select id="hw-bulk-location" name="assignedLocationId" className="input w-44">
                 <option value="">— Select location —</option>
                 {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select></div>
-            <div><label className="label">Asset</label>
-              <select name="assignedAssetId" className="input w-52">
+            <div><label className="label" htmlFor="hw-bulk-asset">Asset</label>
+              <select id="hw-bulk-asset" name="assignedAssetId" className="input w-52">
                 <option value="">— Select asset —</option>
                 {assets.map((a) => <option key={a.id} value={a.id}>{a.assetTag} — {a.name}</option>)}
               </select></div>
             <button className="btn btn-checkout" formAction={bulkCheckoutAction}>Bulk Checkout</button>
             <button className="btn btn-success" formAction={bulkCheckinAction}>Bulk Checkin</button>
-            <div><label className="label">Bulk edit status</label>
-              <select name="statusId" className="input w-40">
+            <div><label className="label" htmlFor="hw-bulk-status">Bulk edit status</label>
+              <select id="hw-bulk-status" name="statusId" className="input w-40">
                 <option value="">— Keep —</option>
                 {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select></div>
-            <div><label className="label">Bulk edit location</label>
-              <select name="locationId" className="input w-40">
+            <div><label className="label" htmlFor="hw-bulk-edit-location">Bulk edit location</label>
+              <select id="hw-bulk-edit-location" name="locationId" className="input w-40">
                 <option value="">— Keep —</option>
                 {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select></div>
@@ -204,13 +240,14 @@ export default async function HardwareListPage({
         <div className="card">
           <div className="overflow-x-auto">
             <table className="table table-striped">
+              <caption className="sr-only">Assets</caption>
               <thead>
                 <tr>
-                  <th></th><th data-col="image">Image</th><th>Asset Tag</th><th>Asset Name</th><th data-col="company">Company</th><th data-col="serial">Serial</th><th>Model</th><th data-col="modelno">Model No.</th><th data-col="category">Category</th>
-                  <th>Status</th><th>Checked Out To</th><th>Location</th><th data-col="manufacturer">Manufacturer</th><th data-col="supplier">Supplier</th><th data-col="purchasedate">Purchase Date</th>
-                  <th data-col="purchasecost">Purchase Cost</th><th data-col="bookvalue">Book Value</th><th data-col="ordernumber">Order Number</th><th data-col="expectedcheckin">Expected Checkin</th>
-                  {listFields.map((f) => <th key={f.id}>{f.name}</th>)}
-                  <th className="print-hide">Checkin/Checkout</th><th className="print-hide">Actions</th>
+                  <th scope="col"><span className="sr-only">Select for bulk actions</span></th><th scope="col" data-col="image">Image</th><th scope="col">Asset Tag</th><th scope="col">Asset Name</th><th scope="col" data-col="company">Company</th><th scope="col" data-col="serial">Serial</th><th scope="col">Model</th><th scope="col" data-col="modelno">Model No.</th><th scope="col" data-col="category">Category</th>
+                  <th scope="col">Status</th><th scope="col">Checked Out To</th><th scope="col">Location</th><th scope="col" data-col="manufacturer">Manufacturer</th><th scope="col" data-col="supplier">Supplier</th><th scope="col" data-col="purchasedate">Purchase Date</th>
+                  <th scope="col" data-col="purchasecost">Purchase Cost</th><th scope="col" data-col="bookvalue">Book Value</th><th scope="col" data-col="ordernumber">Order Number</th><th scope="col" data-col="expectedcheckin">Expected Checkin</th>
+                  {listFields.map((f) => <th scope="col" key={f.id}>{f.name}</th>)}
+                  <th scope="col" className="print-hide">Checkin/Checkout</th><th scope="col" className="print-hide">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -218,8 +255,8 @@ export default async function HardwareListPage({
                   const cf = (a.customFields as Record<string, string>) ?? {};
                   return (
                   <tr key={a.id}>
-                    <td><input type="checkbox" name="ids" value={a.id} className="h-4 w-4" /></td>
-                    <td data-col="image">{a.imageUrl ? <img src={a.imageUrl} alt="" className="h-9 w-9 object-cover rounded" /> : <span className="text-gray-300">🖼️</span>}</td>
+                    <td><input type="checkbox" name="ids" value={a.id} className="h-4 w-4" aria-label={`Select asset ${a.assetTag} for bulk actions`} /></td>
+                    <td data-col="image">{a.imageUrl ? <img src={a.imageUrl} alt="" width={36} height={36} loading="lazy" className="h-9 w-9 object-cover rounded" /> : <span className="text-gray-300">🖼️</span>}</td>
                     <td><Link className="link font-medium" href={`/hardware/${a.id}`}>{a.assetTag}</Link></td>
                     <td>{a.name}</td>
                     <td data-col="company">{a.company?.name ?? '—'}</td>
@@ -246,8 +283,8 @@ export default async function HardwareListPage({
                       ) : <span className="text-gray-400 text-xs">—</span>}
                     </td>
                     <td className="whitespace-nowrap print-hide">
-                      <Link href={`/hardware/${a.id}/edit`} className="btn btn-default btn-sm mr-1" title="Edit">✏️</Link>
-                      <Link href={`/hardware/${a.id}/label`} className="btn btn-default btn-sm" title="Label">🏷️</Link>
+                      <Link href={`/hardware/${a.id}/edit`} className="btn btn-default btn-sm mr-1" title="Edit" aria-label={`Edit asset ${a.assetTag}`}><span aria-hidden="true">✏️</span></Link>
+                      <Link href={`/hardware/${a.id}/label`} className="btn btn-default btn-sm" title="Label" aria-label={`Print label for asset ${a.assetTag}`}><span aria-hidden="true">🏷️</span></Link>
                     </td>
                   </tr>
                   );
@@ -258,7 +295,12 @@ export default async function HardwareListPage({
               </tbody>
             </table>
           </div>
-          <div className="px-4 py-2 text-sm text-gray-500 border-t">{assets.length} row(s) · Purchase dates from {fmtDate(assets[assets.length - 1]?.purchaseDate)}</div>
+          <Pagination
+            basePath="/hardware"
+            label="Assets"
+            meta={meta}
+            params={{ q: sp.q, filter: sp.filter, status: sp.status, category: sp.category, model: sp.model, location: sp.location, company: sp.company, supplier: sp.supplier, department: sp.department }}
+          />
         </div>
       </form>
     </div>
