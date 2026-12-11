@@ -21,7 +21,8 @@ export default async function TwoFactorPage({ searchParams }: { searchParams: Pr
     stored = encryptTotpSecret(newTotpSecret());
     await prisma.user.update({ where: { id: user.id }, data: { twoFactorSecret: stored } });
   }
-  const secret = stored ? decryptTotpSecret(stored) : '';
+  let secret = '';
+  try { secret = stored ? decryptTotpSecret(stored) : ''; } catch { secret = ''; }
   const issuer = settings.site_name || 'erpGEN';
   const qr = secret ? await totpQrDataUrl(totpUri(issuer, user.username, secret)) : '';
 

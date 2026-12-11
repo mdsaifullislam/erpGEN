@@ -31,7 +31,16 @@ export default async function TwoFactorEnrolPage({ searchParams }: { searchParam
     stored = encryptTotpSecret(newTotpSecret());
     await prisma.user.update({ where: { id: user!.id }, data: { twoFactorSecret: stored } });
   }
-  const secret = decryptTotpSecret(stored);
+  let secret: string;
+  try {
+    secret = decryptTotpSecret(stored);
+  } catch {
+    // Stored secret cannot be decrypted (e.g. SESSION_SECRET rotated) and the
+    // user is not enrolled yet — replace it rather than 500ing enrolment.
+    stored = encryptTotpSecret(newTotpSecret());
+    await prisma.user.update({ where: { id: user!.id }, data: { twoFactorSecret: stored } });
+    secret = decryptTotpSecret(stored);
+  }
   const uri = totpUri(settings.site_name || 'erpGEN', user!.username, secret);
   const qr = await totpQrDataUrl(uri);
 
