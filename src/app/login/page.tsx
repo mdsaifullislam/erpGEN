@@ -5,8 +5,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { error, reset } = await searchParams;
   const settings = await getSettings().catch(() => null);
   const siteName = settings?.site_name ?? 'erpGEN Asset Management';
-  // Demo credentials are only advertised on demo/dev instances, never in production.
-  const showDemoHint = process.env.DEMO_MODE === 'true' || process.env.NODE_ENV !== 'production';
+  // Demo credentials are only advertised on demo/dev instances, never in
+  // production. Mirrors the seed's DEMO_MODE parsing (trim/lowercase,
+  // true/false/1/0) so DEMO_MODE=false hides the hint outside production too;
+  // an unrecognised value fails closed (no hint).
+  const demoFlag = process.env.DEMO_MODE?.trim().toLowerCase();
+  const showDemoHint = demoFlag === 'true' || demoFlag === '1'
+    || ((demoFlag === undefined || demoFlag === '')
+      && process.env.NODE_ENV?.trim().toLowerCase() !== 'production');
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#ecf0f5] px-4">
       <div className="w-full max-w-sm">

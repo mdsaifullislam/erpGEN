@@ -6,25 +6,90 @@ const prisma = new PrismaClient();
 const d = (s: string) => new Date(s);
 const daysFromNow = (n: number) => new Date(Date.now() + n * 24 * 3600 * 1000);
 
+// Parse a boolean env var leniently (" True ", "1", "FALSE", "0") but fail
+// loudly on anything else, so a typo can't silently flip demo seeding on.
+function parseEnvBool(name: string): boolean | undefined {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (raw === undefined || raw === '') return undefined;
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  throw new Error(`${name} must be true/false (or 1/0), got an unrecognised value`);
+}
+
+// Usernames the demo seed creates (admin + the 14 demo people below).
+const DEMO_USERNAMES = [
+  'admin', 'rahim', 'karim', 'fatima', 'ayesha', 'tanvir', 'nusrat', 'imran',
+  'sharmin', 'arif', 'mitu', 'sakib', 'rumana', 'hasan', 'priya',
+];
+
 async function main() {
   // Demo data (seeded users sharing a known password, sample assets, …) is only
   // created on demo/dev instances. In production the seed creates just the
   // settings + permission groups and the first admin, whose password comes
   // from ADMIN_PASSWORD. Set DEMO_MODE=true to force demo data anywhere,
   // DEMO_MODE=false to force it off.
-  const demo = process.env.DEMO_MODE === 'true'
-    || (process.env.DEMO_MODE !== 'false' && process.env.NODE_ENV !== 'production');
+  const demo = parseEnvBool('DEMO_MODE')
+    ?? (process.env.NODE_ENV?.trim().toLowerCase() !== 'production');
+  const demoForce = parseEnvBool('DEMO_MODE_FORCE') ?? false;
   console.log(demo ? 'Seeding erpGEN demo data...' : 'Seeding erpGEN production defaults (no demo data)...');
 
-  // Settings
+  // Validate everything that can fail cheaply BEFORE writing settings/groups,
+  // so a rejected seed leaves the database untouched.
+  const existingAdmin = await prisma.user.findUnique({ where: { username: 'admin' } });
+  const adminPassword = demo ? 'password' : process.env.ADMIN_PASSWORD;
+  if (!demo) {
+    if (!existingAdmin && !adminPassword) {
+      throw new Error('ADMIN_PASSWORD must be set to create the first admin in production (or set DEMO_MODE=true for a demo instance)');
+    }
+    if (adminPassword !== undefined && adminPassword.trim().length < 8) {
+      throw new Error('ADMIN_PASSWORD must be at least 8 characters and not whitespace-only');
+    }
+  }
+
+  if (demo && !demoForce) {
+    // Refuse to demo-seed over a real/populated database: it would overwrite
+    // settings with demo values and add known-password users. A database that
+    // already holds the full demo seed is a clean no-op instead of a
+    // duplicate-then-fail retry. DEMO_MODE_FORCE=true overrides both checks
+    // for an intentional conversion of a throwaway database.
+    const [nonDemoUsers, demoUsers, assetCount] = await Promise.all([
+      prisma.user.count({ where: { username: { notIn: DEMO_USERNAMES } } }),
+      prisma.user.count({ where: { username: { in: DEMO_USERNAMES } } }),
+      prisma.asset.count(),
+    ]);
+    if (demoUsers === DEMO_USERNAMES.length) {
+      // Already a demo database (extra users added since don't matter —
+      // this path writes nothing).
+      console.log('Demo data already seeded — nothing to do (set DEMO_MODE_FORCE=true to re-run anyway).');
+      return;
+    }
+    if (nonDemoUsers > 0) {
+      throw new Error(
+        `Refusing to seed demo data: database already has ${nonDemoUsers} non-demo user(s). `
+        + 'Demo seeding overwrites settings and adds known-password users; set DEMO_MODE_FORCE=true only for a throwaway database.',
+      );
+    }
+    if (demoUsers > 0 || assetCount > 0) {
+      throw new Error(
+        'Refusing to seed demo data: database is partially populated '
+        + `(${demoUsers} demo user(s), ${assetCount} asset(s)) but is not a complete demo seed. `
+        + 'Reset the database, or set DEMO_MODE_FORCE=true only for a throwaway database.',
+      );
+    }
+  }
+
+  // Settings. Demo-flavoured values (company, alert mailbox, footer, tag
+  // start past the demo assets) only go into demo databases; a fresh
+  // production seed uses the neutral defaults from src/lib/settings.ts
+  // (DEFAULT_SETTINGS) so alerts are never mailed to a hardcoded address.
   const settings: Record<string, string> = {
     site_name: 'erpGEN Asset Management',
     site_logo_text: 'erpGEN',
-    company_name: 'Potaka IT',
+    company_name: demo ? 'Potaka IT' : '',
     per_page: '20',
     currency: 'USD',
     asset_tag_prefix: 'AST-',
-    asset_tag_start: '1041',
+    asset_tag_start: demo ? '1041' : '1001',
     auto_increment_asset_tags: '1',
     audit_interval_months: '12',
     low_stock_threshold: '3',
@@ -32,10 +97,10 @@ async function main() {
     language: 'en',
     date_format: 'YYYY-MM-DD',
     time_format: 'HH:mm',
-    alert_email: 'it@potakait.com',
+    alert_email: demo ? 'it@potakait.com' : 'admin@erpgen.local',
     checkout_notification: '1',
     checkin_notification: '1',
-    audit_notification: '0',
+    audit_notification: demo ? '0' : '1',
     low_stock_notification: '1',
     password_min_length: '8',
     label_size: 'standard',
@@ -45,7 +110,9 @@ async function main() {
     label_show_model: '1',
     label_show_company: '1',
     login_text: '',
-    footer_text: 'erpGEN Asset Management — demo instance',
+    footer_text: demo
+      ? 'erpGEN Asset Management — demo instance'
+      : 'erpGEN Asset Management — powered by Next.js + PostgreSQL',
   };
   for (const [key, value] of Object.entries(settings)) {
     // Production re-seeds must not overwrite settings an admin has changed.
@@ -89,15 +156,9 @@ async function main() {
     groups.push(existing ?? (await prisma.group.create({ data: g })));
   }
 
-  // Users
-  const existingAdmin = await prisma.user.findUnique({ where: { username: 'admin' } });
-  const adminPassword = demo ? 'password' : process.env.ADMIN_PASSWORD;
-  if (!existingAdmin && !adminPassword) {
-    throw new Error('ADMIN_PASSWORD must be set to create the first admin in production (or set DEMO_MODE=true for a demo instance)');
-  }
-  if (!demo && adminPassword && adminPassword.length < 8) {
-    throw new Error('ADMIN_PASSWORD must be at least 8 characters');
-  }
+  // Users (ADMIN_PASSWORD was already validated above, before any writes;
+  // the fallback only covers re-seeds where the admin already exists and the
+  // upsert's empty update discards this hash).
   const pw = await bcrypt.hash(adminPassword ?? 'password', 10);
   const admin = await prisma.user.upsert({
     where: { username: 'admin' },
@@ -114,23 +175,44 @@ async function main() {
     return;
   }
 
-  // Reference data
-  const companies = await Promise.all([
-    prisma.company.create({ data: { name: 'Potaka IT' } }),
-    prisma.company.create({ data: { name: 'Potaka Retail Ltd' } }),
-  ]);
-  const locations = await Promise.all([
-    prisma.location.create({ data: { name: 'Dhaka HQ', address: 'Multiplan Center, New Elephant Road', city: 'Dhaka', state: 'Dhaka', country: 'Bangladesh', zip: '1205', currency: 'BDT' } }),
-    prisma.location.create({ data: { name: 'Chattogram Branch', address: 'GEC Circle', city: 'Chattogram', state: 'Chattogram', country: 'Bangladesh', zip: '4000', currency: 'BDT' } }),
-    prisma.location.create({ data: { name: 'Warehouse — Tejgaon', address: 'Tejgaon Industrial Area', city: 'Dhaka', country: 'Bangladesh', currency: 'BDT' } }),
-  ]);
-  await prisma.location.create({ data: { name: 'Dhaka HQ — Server Room', parentId: locations[0].id, city: 'Dhaka', country: 'Bangladesh', currency: 'BDT' } });
-  const departments = await Promise.all([
-    prisma.department.create({ data: { name: 'IT', notes: 'Information Technology' } }),
-    prisma.department.create({ data: { name: 'Sales', locationId: locations[0].id } }),
-    prisma.department.create({ data: { name: 'Support', locationId: locations[0].id } }),
-    prisma.department.create({ data: { name: 'Warehouse', locationId: locations[2].id } }),
-  ]);
+  // Reference data — find-or-create by name so a forced re-seed / retry
+  // after a partial failure doesn't pile up duplicate rows before failing.
+  const findOrCreate = async <T>(find: () => Promise<T | null>, create: () => Promise<T>): Promise<T> =>
+    (await find()) ?? create();
+  const companies: Awaited<ReturnType<typeof prisma.company.create>>[] = [];
+  for (const name of ['Potaka IT', 'Potaka Retail Ltd']) {
+    companies.push(await findOrCreate(
+      () => prisma.company.findFirst({ where: { name } }),
+      () => prisma.company.create({ data: { name } }),
+    ));
+  }
+  const locations: Awaited<ReturnType<typeof prisma.location.create>>[] = [];
+  for (const data of [
+    { name: 'Dhaka HQ', address: 'Multiplan Center, New Elephant Road', city: 'Dhaka', state: 'Dhaka', country: 'Bangladesh', zip: '1205', currency: 'BDT' },
+    { name: 'Chattogram Branch', address: 'GEC Circle', city: 'Chattogram', state: 'Chattogram', country: 'Bangladesh', zip: '4000', currency: 'BDT' },
+    { name: 'Warehouse — Tejgaon', address: 'Tejgaon Industrial Area', city: 'Dhaka', country: 'Bangladesh', currency: 'BDT' },
+  ]) {
+    locations.push(await findOrCreate(
+      () => prisma.location.findFirst({ where: { name: data.name } }),
+      () => prisma.location.create({ data }),
+    ));
+  }
+  await findOrCreate(
+    () => prisma.location.findFirst({ where: { name: 'Dhaka HQ — Server Room' } }),
+    () => prisma.location.create({ data: { name: 'Dhaka HQ — Server Room', parentId: locations[0].id, city: 'Dhaka', country: 'Bangladesh', currency: 'BDT' } }),
+  );
+  const departments: Awaited<ReturnType<typeof prisma.department.create>>[] = [];
+  for (const data of [
+    { name: 'IT', notes: 'Information Technology' },
+    { name: 'Sales', locationId: locations[0].id },
+    { name: 'Support', locationId: locations[0].id },
+    { name: 'Warehouse', locationId: locations[2].id },
+  ]) {
+    departments.push(await findOrCreate(
+      () => prisma.department.findFirst({ where: { name: data.name } }),
+      () => prisma.department.create({ data }),
+    ));
+  }
   const peopleData: [string, string, string, string, number, number][] = [
     ['Rahim Uddin', 'rahim', 'rahim@erpgen.local', 'IT Manager', 0, 0],
     ['Karim Ahmed', 'karim', 'karim@erpgen.local', 'Support Engineer', 2, 0],
@@ -150,8 +232,10 @@ async function main() {
   const users = [admin];
   for (let i = 0; i < peopleData.length; i++) {
     const [name, username, email, jobTitle, deptIdx, locIdx] = peopleData[i];
-    const u = await prisma.user.create({
-      data: {
+    const u = await prisma.user.upsert({
+      where: { username },
+      update: {},
+      create: {
         name, username, email, passwordHash: pw,
         role: i === 0 ? 'admin' : 'user',
         jobTitle, phone: `+88017${String(10000000 + i * 137)}`,
@@ -190,13 +274,19 @@ async function main() {
     { name: 'Undeployable', type: 'undeployable', color: '#dd4b39', showInNav: true },
     { name: 'Archived', type: 'archived', color: '#605ca8', showInNav: false },
   ]) {
-    statuses.push(await prisma.statusLabel.create({ data: st }));
+    statuses.push(await findOrCreate(
+      () => prisma.statusLabel.findFirst({ where: { name: st.name } }),
+      () => prisma.statusLabel.create({ data: st }),
+    ));
   }
   const [ready, deployed, pending, undeployable, archived] = statuses;
 
   // Categories
   const cat = async (name: string, type: string, extra: Record<string, unknown> = {}) =>
-    prisma.category.create({ data: { name, type, ...extra } });
+    findOrCreate(
+      () => prisma.category.findFirst({ where: { name, type } }),
+      () => prisma.category.create({ data: { name, type, ...extra } }),
+    );
   const categories = {
     laptops: await cat('Laptops', 'asset', { requireAcceptance: true, eulaText: 'I accept responsibility for this laptop and agree to return it in good condition.' }),
     desktops: await cat('Desktops', 'asset'),
@@ -210,31 +300,49 @@ async function main() {
     networking: await cat('Networking', 'asset'),
   };
 
-  const manufacturers = await Promise.all(
-    ['Apple', 'Dell', 'HP', 'Lenovo', 'Logitech', 'Microsoft', 'Samsung', 'Cisco'].map((name, i) =>
-      prisma.manufacturer.create({ data: { name, url: `https://example.com/${name.toLowerCase()}`, supportUrl: `https://support.example.com/${name.toLowerCase()}`, supportPhone: `+1-800-555-01${String(i).padStart(2, '0')}` } })
-    )
-  );
+  const manufacturers: Awaited<ReturnType<typeof prisma.manufacturer.create>>[] = [];
+  const manufacturerNames = ['Apple', 'Dell', 'HP', 'Lenovo', 'Logitech', 'Microsoft', 'Samsung', 'Cisco'];
+  for (let i = 0; i < manufacturerNames.length; i++) {
+    const name = manufacturerNames[i];
+    manufacturers.push(await findOrCreate(
+      () => prisma.manufacturer.findFirst({ where: { name } }),
+      () => prisma.manufacturer.create({ data: { name, url: `https://example.com/${name.toLowerCase()}`, supportUrl: `https://support.example.com/${name.toLowerCase()}`, supportPhone: `+1-800-555-01${String(i).padStart(2, '0')}` } }),
+    ));
+  }
   const [apple, dell, hp, lenovo, logitech, microsoft, samsung, cisco] = manufacturers;
 
-  const suppliers = await Promise.all([
-    prisma.supplier.create({ data: { name: 'TechWorld BD', address: 'Multiplan Center, Dhaka', contactName: 'Mr. Jalal', phone: '+8801711111111', email: 'sales@techworld.example', notes: 'Primary hardware supplier' } }),
-    prisma.supplier.create({ data: { name: 'Global Computers', address: 'IDB Bhaban, Dhaka', contactName: 'Ms. Rina', phone: '+8801722222222', email: 'info@globalcomp.example' } }),
-    prisma.supplier.create({ data: { name: 'Star Distribution', city: 'Chattogram', phone: '+8801733333333' } }),
-    prisma.supplier.create({ data: { name: 'Direct Import Co.', city: 'Dhaka', email: 'orders@directimport.example', notes: 'Apple & accessories imports' } }),
-  ]);
+  const suppliers: Awaited<ReturnType<typeof prisma.supplier.create>>[] = [];
+  for (const data of [
+    { name: 'TechWorld BD', address: 'Multiplan Center, Dhaka', contactName: 'Mr. Jalal', phone: '+8801711111111', email: 'sales@techworld.example', notes: 'Primary hardware supplier' },
+    { name: 'Global Computers', address: 'IDB Bhaban, Dhaka', contactName: 'Ms. Rina', phone: '+8801722222222', email: 'info@globalcomp.example' },
+    { name: 'Star Distribution', city: 'Chattogram', phone: '+8801733333333' },
+    { name: 'Direct Import Co.', city: 'Dhaka', email: 'orders@directimport.example', notes: 'Apple & accessories imports' },
+  ]) {
+    suppliers.push(await findOrCreate(
+      () => prisma.supplier.findFirst({ where: { name: data.name } }),
+      () => prisma.supplier.create({ data }),
+    ));
+  }
 
-  const depreciations = await Promise.all([
-    prisma.depreciation.create({ data: { name: 'Computers — 3 years', months: 36 } }),
-    prisma.depreciation.create({ data: { name: 'Furniture — 5 years', months: 60 } }),
-    prisma.depreciation.create({ data: { name: 'Phones — 2 years', months: 24 } }),
-  ]);
+  const depreciations: Awaited<ReturnType<typeof prisma.depreciation.create>>[] = [];
+  for (const data of [
+    { name: 'Computers — 3 years', months: 36 },
+    { name: 'Furniture — 5 years', months: 60 },
+    { name: 'Phones — 2 years', months: 24 },
+  ]) {
+    depreciations.push(await findOrCreate(
+      () => prisma.depreciation.findFirst({ where: { name: data.name } }),
+      () => prisma.depreciation.create({ data }),
+    ));
+  }
 
-  const maintenanceTypes = await Promise.all(
-    ['Repair', 'Upgrade', 'Preventive Maintenance', 'Inspection', 'Software Update'].map((name) =>
-      prisma.maintenanceType.create({ data: { name } })
-    )
-  );
+  const maintenanceTypes: Awaited<ReturnType<typeof prisma.maintenanceType.create>>[] = [];
+  for (const name of ['Repair', 'Upgrade', 'Preventive Maintenance', 'Inspection', 'Software Update']) {
+    maintenanceTypes.push(await findOrCreate(
+      () => prisma.maintenanceType.findFirst({ where: { name } }),
+      () => prisma.maintenanceType.create({ data: { name } }),
+    ));
+  }
 
   // Fieldset + custom fields
   const fieldset = await prisma.fieldset.create({ data: { name: 'Laptop Specs', notes: 'Specs captured for laptops' } });
