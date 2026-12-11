@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { prisma } from '../prisma';
-import { requirePermission, hashPassword } from '../auth';
+import { requirePermission, hashPassword, hasPermission } from '../auth';
 import { logAction } from '../log';
 import { parseCsv } from '../utils';
 import { nextAssetTag } from '../settings';
@@ -106,7 +106,12 @@ export async function importUsersAction(formData: FormData) {
           username,
           email,
           passwordHash: await hashPassword(r.password || 'password'),
-          role: r.role === 'admin' || r.role === 'superadmin' ? r.role : 'user',
+          // Imported roles are capped at the importer's own level: superadmin rows
+          // only from a superadmin, admin rows only from an admin; otherwise 'user'.
+          role:
+            r.role === 'superadmin' && user.role === 'superadmin' ? 'superadmin'
+            : r.role === 'admin' && (user.role === 'superadmin' || user.role === 'admin' || hasPermission(user, 'admin')) ? 'admin'
+            : 'user',
           jobTitle: r.job_title || r.title || null,
           phone: r.phone || null,
           employeeNum: r.employee_num || null,
@@ -127,10 +132,41 @@ export async function importUsersAction(formData: FormData) {
   redirect(`/import?users_created=${created}&users_skipped=${skipped}`);
 }
 
+/** Blank out any password column so stored import files never keep plaintext credentials. */
+function redactPasswords(content: string): string {
+  const lines = content.split(/\r?\n/);
+  if (!lines.length) return content;
+  const splitRow = (line: string): string[] => {
+    const out: string[] = []; let cur = ''; let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (inQ) {
+        if (c === '"' && line[i + 1] === '"') { cur += '""'; i++; }
+        else if (c === '"') { inQ = false; cur += c; }
+        else cur += c;
+      } else if (c === '"') { inQ = true; cur += c; }
+      else if (c === ',') { out.push(cur); cur = ''; }
+      else cur += c;
+    }
+    out.push(cur);
+    return out;
+  };
+  const header = splitRow(lines[0]).map((h) => h.trim().replace(/^"|"$/g, '').toLowerCase());
+  const pwIdx = header.map((h, i) => (h === 'password' ? i : -1)).filter((i) => i >= 0);
+  if (!pwIdx.length) return content;
+  return lines.map((line, li) => {
+    if (li === 0 || !line.trim()) return line;
+    const cells = splitRow(line);
+    for (const i of pwIdx) if (i < cells.length) cells[i] = '';
+    return cells.join(',');
+  }).join('\n');
+}
+
 /** Record an uploaded CSV in the import library so it can be re-run or deleted later. */
 async function recordImport(userId: number, filename: string, type: string, content: string, _result: string) {
   void _result;
-  await prisma.importFile.create({ data: { name: filename, kind: type, size: content.length, content, uploadedById: userId } }).catch(() => null);
+  const stored = redactPasswords(content);
+  await prisma.importFile.create({ data: { name: filename, kind: type, size: stored.length, content: stored, uploadedById: userId } }).catch(() => null);
 }
 
 type ItemRow = Record<string, string>;

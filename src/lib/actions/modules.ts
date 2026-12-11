@@ -4,9 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { randomBytes, createHash } from 'crypto';
 import { prisma } from '../prisma';
-import { requirePermission, getCurrentUser, hashPassword, hasPermission } from '../auth';
+import { requirePermission, getCurrentUser, hashPassword, hasPermission, expandPermissions } from '../auth';
 import { logAction } from '../log';
-import { setSetting, getSettings, passwordPolicyError } from '../settings';
+import { setSetting, getSettings, passwordPolicyError, DEFAULT_SETTINGS } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
 import { notifyCheckout, notifyAcceptanceResult, fireWebhook, sendMail } from '../mail';
 import { getExpiringItems, formatAlertsSummary } from '../alerts';
@@ -644,8 +644,46 @@ export async function deleteMaintenanceAction(id: number) {
 
 /* ---------------- People ---------------- */
 
+const isAdminActor = (u: { role: string; groups?: { group: { permissions: unknown } }[] }) =>
+  u.role === 'superadmin' || u.role === 'admin' || hasPermission(u, 'admin');
+
 export async function saveUserAction(id: number | null, formData: FormData) {
   const user = await requirePermission(id ? 'users.edit' : 'users.create');
+  const target = id ? await prisma.user.findUnique({ where: { id }, include: { groups: true } }) : null;
+  if (id && !target) throw new Error('User not found');
+  // A superadmin account can only be edited (password reset, deactivation, role) by a superadmin.
+  if (target?.role === 'superadmin' && user.role !== 'superadmin') {
+    throw new Error('Only a superadmin can edit a superadmin account.');
+  }
+  // Role assignment is capped at the actor's own level.
+  const requestedRoleRaw = str(formData.get('role')) ?? target?.role ?? 'user';
+  const requestedRole = ['superadmin', 'admin', 'user'].includes(requestedRoleRaw) ? requestedRoleRaw : 'user';
+  if (requestedRole !== (target?.role ?? 'user')) {
+    if (requestedRole === 'superadmin' && user.role !== 'superadmin') throw new Error('Only a superadmin can grant the superadmin role.');
+    if (requestedRole === 'admin' && !isAdminActor(user)) throw new Error('Only an admin can grant the admin role.');
+    if (target && target.id === user.id) throw new Error('You cannot change your own role.');
+  }
+  if (target && target.id === user.id && formData.get('activated') !== 'on') {
+    throw new Error('You cannot deactivate your own account.');
+  }
+  const groupIds = formData.getAll('groupIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
+  // Newly assigned groups are capped at the actor's own permissions (superadmin exempt).
+  // Groups the target already had are left alone so unrelated edits are not blocked.
+  if (user.role !== 'superadmin' && groupIds.length) {
+    const existingIds = new Set((target?.groups ?? []).map((g) => g.groupId));
+    const addedIds = groupIds.filter((gid) => !existingIds.has(gid));
+    if (addedIds.length) {
+      const added = await prisma.group.findMany({ where: { id: { in: addedIds } } });
+      for (const g of added) {
+        const perms = Array.isArray(g.permissions) ? g.permissions.filter((x): x is string => typeof x === 'string') : [];
+        for (const key of expandPermissions(perms)) {
+          if (!hasPermission(user, key)) {
+            throw new Error(`You cannot assign group "${g.name}": it grants "${key}", which you do not hold.`);
+          }
+        }
+      }
+    }
+  }
   // Friendly duplicate guards (username/email are unique in the DB; fail with a clear message, not a raw Prisma error).
   const newUsername = str(formData.get('username'));
   const newEmail = str(formData.get('email'));
@@ -668,7 +706,7 @@ export async function saveUserAction(id: number | null, formData: FormData) {
     name: str(formData.get('name')) ?? 'Unnamed',
     username: str(formData.get('username')) ?? '',
     email: str(formData.get('email')) ?? '',
-    role: str(formData.get('role')) ?? 'user',
+    role: requestedRole,
     jobTitle: str(formData.get('jobTitle')),
     phone: str(formData.get('phone')),
     employeeNum: str(formData.get('employeeNum')),
@@ -696,7 +734,6 @@ export async function saveUserAction(id: number | null, formData: FormData) {
     const created = await prisma.user.create({ data: data as never });
     savedId = created.id;
   }
-  const groupIds = formData.getAll('groupIds').map((v) => parseInt(String(v), 10)).filter((n) => !Number.isNaN(n));
   await prisma.groupUser.deleteMany({ where: { userId: savedId } });
   if (groupIds.length) {
     await prisma.groupUser.createMany({ data: groupIds.map((groupId) => ({ userId: savedId, groupId })) });
@@ -708,7 +745,11 @@ export async function saveUserAction(id: number | null, formData: FormData) {
 
 export async function deleteUserAction(id: number) {
   const user = await requirePermission('users.delete');
+  if (id === user.id) throw new Error('You cannot delete your own account.');
   const target = await prisma.user.findUnique({ where: { id } });
+  if (target?.role === 'superadmin' && user.role !== 'superadmin') {
+    throw new Error('Only a superadmin can delete a superadmin account.');
+  }
   await prisma.user.update({ where: { id }, data: { deletedAt: new Date() } });
   await logAction({ userId: user.id, actionType: 'delete', itemType: 'User', itemId: id, itemLabel: target?.name });
   revalidatePath('/people');
@@ -717,6 +758,10 @@ export async function deleteUserAction(id: number) {
 
 export async function restoreUserAction(id: number) {
   const user = await requirePermission('users.delete');
+  const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+  if (target?.role === 'superadmin' && user.role !== 'superadmin') {
+    throw new Error('Only a superadmin can restore a superadmin account.');
+  }
   await prisma.user.update({ where: { id }, data: { deletedAt: null } });
   await logAction({ userId: user.id, actionType: 'restore', itemType: 'User', itemId: id });
   revalidatePath('/people');
@@ -808,8 +853,32 @@ export async function cancelRequestAdminAction(id: number) {
 
 /* ---------------- Settings & API tokens ---------------- */
 
+// Settings that only a superadmin may change: auth/security policy, SSO/LDAP/Google
+// credentials, raw branding code (rendered as HTML/CSS), SMTP password, sync adapters.
+const SUPERADMIN_SETTING_PREFIXES = ['password_', 'ldap_', 'saml_', 'google_'];
+const SUPERADMIN_SETTING_KEYS = new Set([
+  'two_factor_setting', 'remote_user_login',
+  'custom_css', 'custom_header_code', 'custom_footer_code',
+  'smtp_pass', 'sync_adapters',
+]);
+const isSuperadminSetting = (key: string) =>
+  SUPERADMIN_SETTING_KEYS.has(key) || SUPERADMIN_SETTING_PREFIXES.some((pre) => key.startsWith(pre));
+
 export async function saveSettingsAction(keys: string[], formData: FormData) {
-  await requirePermission('settings.manage');
+  const user = await requirePermission('settings.manage');
+  const current = user.role === 'superadmin' ? null : await getSettings();
+  for (const key of keys) {
+    // Whitelist: only known setting keys may be written (no arbitrary key injection).
+    if (!(key in DEFAULT_SETTINGS)) throw new Error(`Unknown setting: ${key}`);
+    if (current && isSuperadminSetting(key)) {
+      // Forms submit every field in a section; only block actual changes by non-superadmins.
+      const v = formData.get(key);
+      const next = v === null ? '0' : String(v);
+      if (next !== (current[key] ?? '')) {
+        throw new Error(`Only a superadmin can change the "${key}" setting.`);
+      }
+    }
+  }
   for (const key of keys) {
     const v = formData.get(key);
     if (v === null) {

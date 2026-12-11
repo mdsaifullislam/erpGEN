@@ -5,11 +5,14 @@ import { requirePermission } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Backups contain password hashes and 2FA secrets: superadmin only.
+  let user;
   try {
-    await requirePermission('admin');
+    user = await requirePermission('admin');
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  if (user.role !== 'superadmin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   const { id } = await params;
   const rec = await prisma.backupRecord.findUnique({ where: { id: parseInt(id, 10) } });
   if (!rec) return NextResponse.json({ error: 'Not found' }, { status: 404 });
