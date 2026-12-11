@@ -41,6 +41,20 @@ async function readyStatusId(): Promise<number | null> {
   return any?.id ?? null;
 }
 
+/** An asset may only be checked out when it is free, deployable and not deleted.
+ *  Used as the WHERE of a conditional updateMany claim so concurrent checkouts
+ *  cannot both succeed: exactly one claim updates a row, the rest see count 0. */
+function availableAssetWhere(id: number) {
+  return {
+    id,
+    deletedAt: null,
+    assignedToId: null,
+    assignedLocationId: null,
+    assignedAssetId: null,
+    status: { type: 'deployable' },
+  };
+}
+
 const CF_FORMATS: Record<string, { test: (v: string) => boolean; label: string }> = {
   EMAIL: { test: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), label: 'a valid email address' },
   URL: { test: (v) => { try { new URL(v); return true; } catch { return false; } }, label: 'a valid URL' },
@@ -283,30 +297,41 @@ export async function checkoutAssetAction(id: number, formData: FormData) {
     const uid = parseIntOrNull(formData.get('assignedUserId'));
     if (!uid) throw new Error('Select a user');
     const target = await prisma.user.findUnique({ where: { id: uid } });
+    if (!target || target.deletedAt) throw new Error('Select a valid user');
     data.assignedToId = uid;
-    targetLabel = target?.name ?? `User #${uid}`;
-    targetEmail = target?.email ?? null;
+    targetLabel = target.name;
+    targetEmail = target.email ?? null;
     targetType = 'User'; targetId = uid;
-    if (asset.model.category?.requireAcceptance) {
-      needsAcceptance = true;
-      await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid } });
-    }
+    needsAcceptance = !!asset.model.category?.requireAcceptance;
   } else if (toType === 'location') {
     const lid = parseIntOrNull(formData.get('assignedLocationId'));
     if (!lid) throw new Error('Select a location');
     const target = await prisma.location.findUnique({ where: { id: lid } });
+    if (!target) throw new Error('Select a valid location');
     data.assignedLocationId = lid;
-    targetLabel = target?.name ?? `Location #${lid}`;
+    targetLabel = target.name;
     targetType = 'Location'; targetId = lid;
   } else {
     const aid = parseIntOrNull(formData.get('assignedAssetId'));
     if (!aid) throw new Error('Select an asset');
+    if (aid === id) throw new Error('An asset cannot be checked out to itself');
     const target = await prisma.asset.findUnique({ where: { id: aid } });
+    if (!target || target.deletedAt) throw new Error('Select a valid asset');
     data.assignedAssetId = aid;
-    targetLabel = target ? `${target.name} (${target.assetTag})` : `Asset #${aid}`;
+    targetLabel = `${target.name} (${target.assetTag})`;
     targetType = 'Asset'; targetId = aid;
   }
-  await prisma.asset.update({ where: { id }, data });
+  // Conditional claim + acceptance row in one transaction: if the asset was
+  // checked out / archived / deleted since the form loaded, nothing is written.
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.asset.updateMany({ where: availableAssetWhere(id), data });
+    if (claimed.count !== 1) {
+      throw new Error('This asset is no longer available for checkout (already checked out, not deployable, or deleted).');
+    }
+    if (needsAcceptance && targetId) {
+      await tx.checkoutAcceptance.create({ data: { assetId: id, assignedToId: targetId } });
+    }
+  });
   await logAction({
     userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id,
     itemLabel: `${asset.name} (${asset.assetTag})`, targetType, targetId, targetLabel, note,
@@ -423,15 +448,21 @@ export async function bulkCheckoutAction(formData: FormData) {
   let anyAcceptance = false;
   for (const id of ids) {
     const asset = await prisma.asset.findUnique({ where: { id }, include: { model: { include: { category: true } } } });
-    if (!asset || asset.assignedToId || asset.assignedLocationId || asset.assignedAssetId) continue;
-    await prisma.asset.update({
-      where: { id },
-      data: { ...assignment, statusId: statusId ?? asset.statusId, lastCheckoutAt: new Date() },
+    if (!asset) continue;
+    // Same conditional claim as single checkout; unavailable assets are skipped.
+    const claimed = await prisma.$transaction(async (tx) => {
+      const res = await tx.asset.updateMany({
+        where: availableAssetWhere(id),
+        data: { ...assignment, statusId: statusId ?? asset.statusId, lastCheckoutAt: new Date() },
+      });
+      if (res.count !== 1) return false;
+      if (toType === 'user' && asset.model.category?.requireAcceptance) {
+        await tx.checkoutAcceptance.create({ data: { assetId: id, assignedToId: targetId as number } });
+      }
+      return true;
     });
-    if (toType === 'user' && asset.model.category?.requireAcceptance) {
-      anyAcceptance = true;
-      await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: targetId as number } });
-    }
+    if (!claimed) continue;
+    if (toType === 'user' && asset.model.category?.requireAcceptance) anyAcceptance = true;
     doneLabels.push(`${asset.name} (${asset.assetTag})`);
     await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType, targetId, targetLabel, note: 'Bulk checkout' });
   }
@@ -564,17 +595,24 @@ export async function scanCheckoutAction(id: number, formData: FormData) {
   const uid = parseIntOrNull(formData.get('assignedUserId'));
   if (!uid) scanBack(asset.assetTag, 'Pick a user to check out to.');
   const target = await prisma.user.findUnique({ where: { id: uid as number } });
-  if (asset.model.category?.requireAcceptance) {
-    await prisma.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid as number } });
-  }
-  await prisma.asset.update({
-    where: { id },
-    data: {
-      assignedToId: uid, assignedLocationId: null, assignedAssetId: null, checkoutToType: 'user',
-      statusId: (await deployedStatusId()) ?? asset.statusId, lastCheckoutAt: new Date(),
-      expectedCheckin: parseDate(formData.get('expectedCheckin')),
-    },
+  if (!target || target.deletedAt) scanBack(asset.assetTag, 'Pick a valid user to check out to.');
+  const statusId = (await deployedStatusId()) ?? asset.statusId;
+  const claimed = await prisma.$transaction(async (tx) => {
+    const res = await tx.asset.updateMany({
+      where: availableAssetWhere(id),
+      data: {
+        assignedToId: uid, assignedLocationId: null, assignedAssetId: null, checkoutToType: 'user',
+        statusId, lastCheckoutAt: new Date(),
+        expectedCheckin: parseDate(formData.get('expectedCheckin')),
+      },
+    });
+    if (res.count !== 1) return false;
+    if (asset.model.category?.requireAcceptance) {
+      await tx.checkoutAcceptance.create({ data: { assetId: id, assignedToId: uid as number } });
+    }
+    return true;
   });
+  if (!claimed) scanBack(asset.assetTag, 'Not available: already checked out, not deployable, or deleted.');
   await logAction({
     userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: id,
     itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetId: uid, targetLabel: target?.name, note: 'Quick scan checkout',

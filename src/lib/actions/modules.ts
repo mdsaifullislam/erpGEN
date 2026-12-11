@@ -11,6 +11,41 @@ import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
 import { notifyCheckout, notifyAcceptanceResult, fireWebhook, sendMail } from '../mail';
 import { getExpiringItems, formatAlertsSummary } from '../alerts';
 
+/* ---------------- Quantity validation ----------------
+ * Checkout/assignment quantities must be positive integers within a sane
+ * bound. Previously a negative qty passed the "enough remaining" check and
+ * *increased* stock, and fractional/huge values were stored as-is. */
+const MAX_QTY = 100_000;
+const MAX_SEATS = 10_000;
+
+function positiveQty(formData: FormData, field = 'qty', fallback = 1): number {
+  const raw = formData.get(field);
+  if (raw === null || (typeof raw === 'string' && raw.trim() === '')) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0 || n > MAX_QTY) {
+    throw new Error(`Quantity must be a whole number between 1 and ${MAX_QTY}.`);
+  }
+  return n;
+}
+
+function validSeatCount(formData: FormData, fallback: number): number {
+  const raw = formData.get('seats');
+  if (raw === null || (typeof raw === 'string' && raw.trim() === '')) return fallback;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0 || n > MAX_SEATS) {
+    throw new Error(`Seats must be a whole number between 1 and ${MAX_SEATS}.`);
+  }
+  return n;
+}
+
+/** Stored kit quantities come from the DB; refuse legacy invalid values. */
+function storedQty(qty: number, label: string): number {
+  if (!Number.isInteger(qty) || qty <= 0 || qty > MAX_QTY) {
+    throw new Error(`Kit item "${label}" has an invalid quantity (${qty}). Fix the kit before checkout.`);
+  }
+  return qty;
+}
+
 /* ---------------- Licenses ---------------- */
 
 /** Duplicate guard: the same product key on another license is almost always a mistake. */
@@ -28,31 +63,34 @@ async function guardLicenseKey(productKey: string | null, excludeId?: number) {
 export async function createLicenseAction(formData: FormData) {
   const user = await requirePermission('licenses.create');
   await guardLicenseKey(str(formData.get('productKey')));
-  const seats = parseIntOrNull(formData.get('seats')) ?? 1;
-  const license = await prisma.license.create({
-    data: {
-      name: str(formData.get('name')) ?? 'Unnamed License',
-      productKey: str(formData.get('productKey')),
-      categoryId: parseIntOrNull(formData.get('categoryId')),
-      manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
-      supplierId: parseIntOrNull(formData.get('supplierId')),
-      companyId: parseIntOrNull(formData.get('companyId')),
-      depreciationId: parseIntOrNull(formData.get('depreciationId')),
-      seats,
-      purchaseDate: parseDate(formData.get('purchaseDate')),
-      purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
-      expirationDate: parseDate(formData.get('expirationDate')),
-      terminationDate: parseDate(formData.get('terminationDate')),
-      licensedToName: str(formData.get('licensedToName')),
-      licensedToEmail: str(formData.get('licensedToEmail')),
-      reassignable: formData.get('reassignable') === 'on',
-      maintained: formData.get('maintained') === 'on',
-      minQty: parseIntOrNull(formData.get('minQty')),
-      currency: str(formData.get('currency')),
-      notes: str(formData.get('notes')),
-    },
+  const seats = validSeatCount(formData, 1);
+  const license = await prisma.$transaction(async (tx) => {
+    const created = await tx.license.create({
+      data: {
+        name: str(formData.get('name')) ?? 'Unnamed License',
+        productKey: str(formData.get('productKey')),
+        categoryId: parseIntOrNull(formData.get('categoryId')),
+        manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
+        supplierId: parseIntOrNull(formData.get('supplierId')),
+        companyId: parseIntOrNull(formData.get('companyId')),
+        depreciationId: parseIntOrNull(formData.get('depreciationId')),
+        seats,
+        purchaseDate: parseDate(formData.get('purchaseDate')),
+        purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+        expirationDate: parseDate(formData.get('expirationDate')),
+        terminationDate: parseDate(formData.get('terminationDate')),
+        licensedToName: str(formData.get('licensedToName')),
+        licensedToEmail: str(formData.get('licensedToEmail')),
+        reassignable: formData.get('reassignable') === 'on',
+        maintained: formData.get('maintained') === 'on',
+        minQty: parseIntOrNull(formData.get('minQty')),
+        currency: str(formData.get('currency')),
+        notes: str(formData.get('notes')),
+      },
+    });
+    await tx.licenseSeat.createMany({ data: Array.from({ length: seats }, () => ({ licenseId: created.id })) });
+    return created;
   });
-  await prisma.licenseSeat.createMany({ data: Array.from({ length: seats }, () => ({ licenseId: license.id })) });
   await logAction({ userId: user.id, actionType: 'create', itemType: 'License', itemId: license.id, itemLabel: license.name });
   revalidatePath('/licenses');
   redirect(`/licenses/${license.id}`);
@@ -63,38 +101,56 @@ export async function updateLicenseAction(id: number, formData: FormData) {
   const license = await prisma.license.findUnique({ where: { id }, include: { licenseSeats: true } });
   if (!license) throw new Error('Not found');
   await guardLicenseKey(str(formData.get('productKey')), id);
-  const seats = parseIntOrNull(formData.get('seats')) ?? license.seats;
-  await prisma.license.update({
-    where: { id },
-    data: {
-      name: str(formData.get('name')) ?? license.name,
-      productKey: str(formData.get('productKey')),
-      categoryId: parseIntOrNull(formData.get('categoryId')),
-      manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
-      supplierId: parseIntOrNull(formData.get('supplierId')),
-      companyId: parseIntOrNull(formData.get('companyId')),
-      depreciationId: parseIntOrNull(formData.get('depreciationId')),
-      seats,
-      purchaseDate: parseDate(formData.get('purchaseDate')),
-      purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
-      expirationDate: parseDate(formData.get('expirationDate')),
-      terminationDate: parseDate(formData.get('terminationDate')),
-      licensedToName: str(formData.get('licensedToName')),
-      licensedToEmail: str(formData.get('licensedToEmail')),
-      reassignable: formData.get('reassignable') === 'on',
-      maintained: formData.get('maintained') === 'on',
-      minQty: parseIntOrNull(formData.get('minQty')),
-      currency: str(formData.get('currency')),
-      notes: str(formData.get('notes')),
-    },
-  });
-  const diff = seats - license.licenseSeats.length;
-  if (diff > 0) {
-    await prisma.licenseSeat.createMany({ data: Array.from({ length: diff }, () => ({ licenseId: id })) });
-  } else if (diff < 0) {
-    const free = license.licenseSeats.filter((s) => !s.assetId && !s.assignedToId).slice(0, -diff);
-    await prisma.licenseSeat.deleteMany({ where: { id: { in: free.map((s) => s.id) } } });
+  const seats = validSeatCount(formData, license.seats);
+  const assignedSeats = license.licenseSeats.filter((seat) => seat.assetId || seat.assignedToId).length;
+  if (seats < assignedSeats) {
+    throw new Error(`Cannot reduce seats to ${seats}: ${assignedSeats} seat(s) are currently assigned. Unassign seats first.`);
   }
+  await prisma.$transaction(async (tx) => {
+    await tx.license.update({
+      where: { id },
+      data: {
+        name: str(formData.get('name')) ?? license.name,
+        productKey: str(formData.get('productKey')),
+        categoryId: parseIntOrNull(formData.get('categoryId')),
+        manufacturerId: parseIntOrNull(formData.get('manufacturerId')),
+        supplierId: parseIntOrNull(formData.get('supplierId')),
+        companyId: parseIntOrNull(formData.get('companyId')),
+        depreciationId: parseIntOrNull(formData.get('depreciationId')),
+        seats,
+        purchaseDate: parseDate(formData.get('purchaseDate')),
+        purchaseCost: parseFloatOrNull(formData.get('purchaseCost')),
+        expirationDate: parseDate(formData.get('expirationDate')),
+        terminationDate: parseDate(formData.get('terminationDate')),
+        licensedToName: str(formData.get('licensedToName')),
+        licensedToEmail: str(formData.get('licensedToEmail')),
+        reassignable: formData.get('reassignable') === 'on',
+        maintained: formData.get('maintained') === 'on',
+        minQty: parseIntOrNull(formData.get('minQty')),
+        currency: str(formData.get('currency')),
+        notes: str(formData.get('notes')),
+      },
+    });
+    // Re-read seats inside the transaction and only ever delete still-free
+    // rows; if a seat was claimed concurrently the delete count falls short
+    // and the whole update rolls back instead of over-allocating.
+    const current = await tx.licenseSeat.findMany({ where: { licenseId: id } });
+    const diff = seats - current.length;
+    if (diff > 0) {
+        await tx.licenseSeat.createMany({ data: Array.from({ length: diff }, () => ({ licenseId: id })) });
+    } else if (diff < 0) {
+        const freeIds = current.filter((seat) => !seat.assetId && !seat.assignedToId).map((seat) => seat.id);
+        if (freeIds.length < -diff) {
+        throw new Error('Cannot reduce seats below the number currently assigned. Unassign seats first.');
+        }
+        const deleted = await tx.licenseSeat.deleteMany({
+        where: { id: { in: freeIds.slice(0, -diff) }, assetId: null, assignedToId: null },
+        });
+        if (deleted.count !== -diff) {
+        throw new Error('Seats changed while saving — please retry.');
+        }
+    }
+  });
   await logAction({ userId: user.id, actionType: 'update', itemType: 'License', itemId: id, itemLabel: license.name });
   revalidatePath('/licenses');
   redirect(`/licenses/${id}`);
@@ -121,19 +177,30 @@ export async function checkoutSeatAction(seatId: number, formData: FormData) {
   let targetLabel: string | null = null;
   let targetType: string | null = null;
   let targetId: number | null = null;
+  // Conditional free-seat claim: an occupied seat is never silently
+  // reassigned, and concurrent checkouts of the same seat cannot both win.
+  const claimSeat = async (data: { assetId: number | null; assignedToId: number | null }) => {
+    const claimed = await prisma.licenseSeat.updateMany({
+        where: { id: seatId, assetId: null, assignedToId: null },
+        data,
+    });
+    if (claimed.count !== 1) throw new Error('This seat is already assigned. Check it in before reassigning.');
+  };
   if (toType === 'asset') {
     const assetId = parseIntOrNull(formData.get('assetId'));
     if (!assetId) throw new Error('Select an asset');
     const asset = await prisma.asset.findUnique({ where: { id: assetId } });
-    await prisma.licenseSeat.update({ where: { id: seatId }, data: { assetId, assignedToId: null } });
-    targetLabel = asset ? `${asset.name} (${asset.assetTag})` : null; targetType = 'Asset'; targetId = assetId;
+    if (!asset || asset.deletedAt) throw new Error('Select a valid asset');
+    await claimSeat({ assetId, assignedToId: null });
+    targetLabel = `${asset.name} (${asset.assetTag})`; targetType = 'Asset'; targetId = assetId;
   } else {
     const uid = parseIntOrNull(formData.get('userId'));
     if (!uid) throw new Error('Select a user');
     const target = await prisma.user.findUnique({ where: { id: uid } });
-    await prisma.licenseSeat.update({ where: { id: seatId }, data: { assignedToId: uid, assetId: null } });
-    targetLabel = target?.name ?? null; targetType = 'User'; targetId = uid;
-    await notifyCheckout({ toEmail: target?.email ?? null, itemLabel: `License seat: ${seat.license.name}`, targetName: target?.name });
+    if (!target || target.deletedAt) throw new Error('Select a valid user');
+    await claimSeat({ assignedToId: uid, assetId: null });
+    targetLabel = target.name; targetType = 'User'; targetId = uid;
+    await notifyCheckout({ toEmail: target.email ?? null, itemLabel: `License seat: ${seat.license.name}`, targetName: target.name });
   }
   await logAction({ userId: user.id, actionType: 'checkout', itemType: 'License', itemId: seat.licenseId, itemLabel: seat.license.name, targetType, targetId, targetLabel });
   revalidatePath(`/licenses/${seat.licenseId}`);
@@ -147,7 +214,11 @@ export async function checkinSeatAction(seatId: number) {
   }
   const seat = await prisma.licenseSeat.findUnique({ where: { id: seatId }, include: { license: true, assignedTo: true, asset: true } });
   if (!seat) throw new Error('Seat not found');
-  await prisma.licenseSeat.update({ where: { id: seatId }, data: { assignedToId: null, assetId: null } });
+  const freed = await prisma.licenseSeat.updateMany({
+    where: { id: seatId, OR: [{ assignedToId: { not: null } }, { assetId: { not: null } }] },
+    data: { assignedToId: null, assetId: null },
+  });
+  if (freed.count !== 1) throw new Error('This seat is not assigned.');
   await logAction({
     userId: user.id, actionType: 'checkin', itemType: 'License', itemId: seat.licenseId, itemLabel: seat.license.name,
     targetLabel: seat.assignedTo?.name ?? seat.asset?.name ?? null,
@@ -220,17 +291,24 @@ export async function restoreAccessoryAction(id: number) {
 export async function checkoutAccessoryAction(id: number, formData: FormData) {
   const user = await requirePermission('accessories.checkout');
   const uid = parseIntOrNull(formData.get('userId'));
-  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  const qty = positiveQty(formData);
   if (!uid) throw new Error('Select a user');
-  const accessory = await prisma.accessory.findUnique({ where: { id }, include: { checkouts: { where: { checkedInAt: null } } } });
-  if (!accessory) throw new Error('Not found');
-  const used = accessory.checkouts.reduce((s, c) => s + c.qty, 0);
-  if (qty > accessory.qty - used) throw new Error('Not enough remaining');
   const target = await prisma.user.findUnique({ where: { id: uid } });
-  await prisma.accessoryCheckout.create({ data: { accessoryId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } });
-  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Qty ${qty}` });
-  await notifyCheckout({ toEmail: target?.email ?? null, itemLabel: `${accessory.name} × ${qty}`, targetName: target?.name });
-  await fireWebhook('checkout', { itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target?.name, checkedOutBy: user.name });
+  if (!target || target.deletedAt) throw new Error('Select a valid user');
+  // Lock the accessory row so the remaining-stock check and the checkout
+  // insert are atomic against concurrent checkouts of the same accessory.
+  const accessory = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Accessory" WHERE id = ${id} FOR UPDATE`;
+    const row = await tx.accessory.findUnique({ where: { id }, include: { checkouts: { where: { checkedInAt: null } } } });
+    if (!row || row.deletedAt) throw new Error('Not found');
+    const used = row.checkouts.reduce((sum, c) => sum + c.qty, 0);
+    if (qty > row.qty - used) throw new Error('Not enough remaining');
+    await tx.accessoryCheckout.create({ data: { accessoryId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } });
+    return row;
+  });
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target.name, note: `Qty ${qty}` });
+  await notifyCheckout({ toEmail: target.email ?? null, itemLabel: `${accessory.name} × ${qty}`, targetName: target.name });
+  await fireWebhook('checkout', { itemType: 'Accessory', itemId: id, itemLabel: accessory.name, targetType: 'User', targetId: uid, targetLabel: target.name, checkedOutBy: user.name });
   revalidatePath(`/accessories/${id}`);
   redirect(`/accessories/${id}`);
 }
@@ -239,7 +317,11 @@ export async function checkinAccessoryAction(checkoutId: number, accessoryId: nu
   const user = await requirePermission('accessories.checkout');
   const co = await prisma.accessoryCheckout.findUnique({ where: { id: checkoutId }, include: { accessory: true, assignedTo: true } });
   if (!co) throw new Error('Not found');
-  await prisma.accessoryCheckout.update({ where: { id: checkoutId }, data: { checkedInAt: new Date() } });
+  const checkedIn = await prisma.accessoryCheckout.updateMany({
+    where: { id: checkoutId, checkedInAt: null },
+    data: { checkedInAt: new Date() },
+  });
+  if (checkedIn.count !== 1) throw new Error('This checkout has already been checked in.');
   await logAction({ userId: user.id, actionType: 'checkin', itemType: 'Accessory', itemId: accessoryId, itemLabel: co.accessory.name, targetType: 'User', targetId: co.assignedToId, targetLabel: co.assignedTo.name });
   revalidatePath(`/accessories/${accessoryId}`);
   redirect(`/accessories/${accessoryId}`);
@@ -306,20 +388,26 @@ export async function restoreComponentAction(id: number) {
 export async function assignComponentAction(id: number, formData: FormData) {
   const user = await requirePermission('components.edit');
   const assetId = parseIntOrNull(formData.get('assetId'));
-  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  const qty = positiveQty(formData);
   if (!assetId) throw new Error('Select an asset');
-  const component = await prisma.component.findUnique({ where: { id }, include: { assets: true } });
-  if (!component) throw new Error('Not found');
-  const used = component.assets.reduce((s, a) => s + a.qty, 0);
-  const existing = component.assets.find((a) => a.assetId === assetId);
-  if (used - (existing?.qty ?? 0) + qty > component.qty) throw new Error('Not enough remaining');
-  await prisma.componentAsset.upsert({
-    where: { componentId_assetId: { componentId: id, assetId } },
-    create: { componentId: id, assetId, qty },
-    update: { qty },
-  });
   const asset = await prisma.asset.findUnique({ where: { id: assetId } });
-  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Component', itemId: id, itemLabel: component.name, targetType: 'Asset', targetId: assetId, targetLabel: asset ? `${asset.name} (${asset.assetTag})` : null, note: `Qty ${qty}` });
+  if (!asset || asset.deletedAt) throw new Error('Select a valid asset');
+  // Row lock serialises the stock check + upsert against concurrent assigns.
+  const component = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Component" WHERE id = ${id} FOR UPDATE`;
+    const row = await tx.component.findUnique({ where: { id }, include: { assets: true } });
+    if (!row || row.deletedAt) throw new Error('Not found');
+    const used = row.assets.reduce((sum, a) => sum + a.qty, 0);
+    const existing = row.assets.find((a) => a.assetId === assetId);
+    if (used - (existing?.qty ?? 0) + qty > row.qty) throw new Error('Not enough remaining');
+    await tx.componentAsset.upsert({
+      where: { componentId_assetId: { componentId: id, assetId } },
+      create: { componentId: id, assetId, qty },
+      update: { qty },
+    });
+    return row;
+  });
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Component', itemId: id, itemLabel: component.name, targetType: 'Asset', targetId: assetId, targetLabel: `${asset.name} (${asset.assetTag})`, note: `Qty ${qty}` });
   revalidatePath(`/components/${id}`);
   redirect(`/components/${id}`);
 }
@@ -393,17 +481,23 @@ export async function restoreConsumableAction(id: number) {
 export async function checkoutConsumableAction(id: number, formData: FormData) {
   const user = await requirePermission('consumables.checkout');
   const uid = parseIntOrNull(formData.get('userId'));
-  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  const qty = positiveQty(formData);
   if (!uid) throw new Error('Select a user');
   const consumable = await prisma.consumable.findUnique({ where: { id } });
-  if (!consumable) throw new Error('Not found');
-  if (qty > consumable.qty) throw new Error('Not enough remaining');
+  if (!consumable || consumable.deletedAt) throw new Error('Not found');
   const target = await prisma.user.findUnique({ where: { id: uid } });
-  await prisma.$transaction([
-    prisma.consumable.update({ where: { id }, data: { qty: consumable.qty - qty } }),
-    prisma.consumableAssignment.create({ data: { consumableId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } }),
-  ]);
-  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Consumable', itemId: id, itemLabel: consumable.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Qty ${qty}` });
+  if (!target || target.deletedAt) throw new Error('Select a valid user');
+  // Atomic conditional decrement: only succeeds while stock covers qty, so
+  // concurrent checkouts can never drive qty negative.
+  await prisma.$transaction(async (tx) => {
+    const decremented = await tx.consumable.updateMany({
+      where: { id, deletedAt: null, qty: { gte: qty } },
+      data: { qty: { decrement: qty } },
+    });
+    if (decremented.count !== 1) throw new Error('Not enough remaining');
+    await tx.consumableAssignment.create({ data: { consumableId: id, assignedToId: uid, qty, note: str(formData.get('note')), createdById: user.id } });
+  });
+  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Consumable', itemId: id, itemLabel: consumable.name, targetType: 'User', targetId: uid, targetLabel: target.name, note: `Qty ${qty}` });
   revalidatePath(`/consumables/${id}`);
   redirect(`/consumables/${id}`);
 }
@@ -423,7 +517,7 @@ export async function createKitAction(formData: FormData) {
 export async function updateKitAction(id: number, formData: FormData) {
   const user = await requirePermission('kits.manage');
   const kit = await prisma.kit.update({
-    where: { id },
+      where: { id },
     data: { name: str(formData.get('name')) ?? 'Unnamed Kit', categoryId: parseIntOrNull(formData.get('categoryId')), notes: str(formData.get('notes')) },
   });
   await logAction({ userId: user.id, actionType: 'update', itemType: 'Kit', itemId: id, itemLabel: kit.name });
@@ -443,7 +537,7 @@ export async function deleteKitAction(id: number) {
 export async function setKitItemAction(kitId: number, kind: string, formData: FormData) {
   const user = await requirePermission('kits.manage');
   const itemId = parseIntOrNull(formData.get('itemId'));
-  const qty = parseIntOrNull(formData.get('qty')) ?? 1;
+  const qty = positiveQty(formData);
   if (!itemId) throw new Error('Select an item');
   if (kind === 'model') {
     await prisma.kitModel.upsert({ where: { kitId_modelId: { kitId, modelId: itemId } }, create: { kitId, modelId: itemId, qty }, update: { qty } });
@@ -476,57 +570,171 @@ export async function checkoutKitAction(kitId: number, formData: FormData) {
   const user = await requirePermission('assets.checkout');
   const uid = parseIntOrNull(formData.get('userId'));
   if (!uid) throw new Error('Select a user');
-  const kit = await prisma.kit.findUnique({
-    where: { id: kitId },
-    include: { models: true, licenses: true, accessories: true, consumables: true, components: true },
-  });
-  if (!kit) throw new Error('Kit not found');
   const target = await prisma.user.findUnique({ where: { id: uid } });
+  if (!target || target.deletedAt) throw new Error('Select a valid user');
   const deployed = await prisma.statusLabel.findFirst({ where: { type: 'deployable', name: { contains: 'Deployed', mode: 'insensitive' } } })
     ?? await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
-  const summary: string[] = [];
 
-  for (const km of kit.models) {
-    for (let i = 0; i < km.qty; i++) {
-      const asset = await prisma.asset.findFirst({
-        where: { modelId: km.modelId, deletedAt: null, assignedToId: null, assignedLocationId: null, assignedAssetId: null, status: { type: 'deployable' } },
+  // All-or-nothing: every asset/seat/stock claim happens in one transaction.
+  // If any part of the kit cannot be fulfilled in full, the transaction
+  // rolls back and nothing is checked out (previously the kit partially
+  // fulfilled, silently clamped quantities, and skipped components).
+  //
+  // Assumption (documented): components are assigned to an *asset*, not a
+  // user, so kit components are attached to the first asset checked out
+  // from this kit. A kit with components but no model assets therefore
+  // cannot be checked out until a model is added to it.
+  const result = await prisma.$transaction(async (tx) => {
+    const kit = await tx.kit.findUnique({
+      where: { id: kitId },
+      include: { models: true, licenses: true, accessories: true, consumables: true, components: true },
+    });
+    if (!kit) throw new Error('Kit not found');
+    const summary: string[] = [];
+    const assetLogs: { id: number; label: string }[] = [];
+    let firstAssetId: number | null = null;
+    let needsAcceptance = false;
+
+    for (const km of kit.models) {
+      const qty = storedQty(km.qty, `model #${km.modelId}`);
+      const candidates = await tx.asset.findMany({
+        where: {
+          modelId: km.modelId, deletedAt: null,
+          assignedToId: null, assignedLocationId: null, assignedAssetId: null,
+          status: { type: 'deployable' },
+        },
+        include: { model: { include: { category: true } } },
         orderBy: { id: 'asc' },
+        take: qty,
       });
-      if (!asset) { summary.push(`No deployable asset for model #${km.modelId}`); break; }
-      await prisma.asset.update({ where: { id: asset.id }, data: { assignedToId: uid, checkoutToType: 'user', statusId: deployed?.id ?? asset.statusId, lastCheckoutAt: new Date() } });
-      await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: asset.id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetId: uid, targetLabel: target?.name, note: `Kit: ${kit.name}` });
-      summary.push(`Asset ${asset.assetTag}`);
+      if (candidates.length < qty) {
+        throw new Error(`Kit checkout cancelled: only ${candidates.length} of ${qty} deployable asset(s) available for model #${km.modelId}. Nothing was checked out.`);
+      }
+      for (const asset of candidates) {
+        const claimed = await tx.asset.updateMany({
+          where: {
+            id: asset.id, deletedAt: null,
+            assignedToId: null, assignedLocationId: null, assignedAssetId: null,
+            status: { type: 'deployable' },
+          },
+          data: { assignedToId: uid, checkoutToType: 'user', statusId: deployed?.id ?? asset.statusId, lastCheckoutAt: new Date() },
+        });
+        if (claimed.count !== 1) {
+          throw new Error(`Kit checkout cancelled: asset ${asset.assetTag} was just checked out by someone else. Nothing was checked out.`);
+        }
+        if (asset.model.category?.requireAcceptance) {
+          needsAcceptance = true;
+          await tx.checkoutAcceptance.create({ data: { assetId: asset.id, assignedToId: uid } });
+        }
+        firstAssetId ??= asset.id;
+        assetLogs.push({ id: asset.id, label: `${asset.name} (${asset.assetTag})` });
+        summary.push(`Asset ${asset.assetTag}`);
+      }
     }
-  }
-  for (const kl of kit.licenses) {
-    for (let i = 0; i < kl.qty; i++) {
-      const seat = await prisma.licenseSeat.findFirst({ where: { licenseId: kl.licenseId, assetId: null, assignedToId: null }, orderBy: { id: 'asc' } });
-      if (!seat) { summary.push(`No free seat for license #${kl.licenseId}`); break; }
-      await prisma.licenseSeat.update({ where: { id: seat.id }, data: { assignedToId: uid } });
-      summary.push(`License seat #${seat.id}`);
+
+    for (const kl of kit.licenses) {
+      const qty = storedQty(kl.qty, `license #${kl.licenseId}`);
+      const seats = await tx.licenseSeat.findMany({
+        where: { licenseId: kl.licenseId, assetId: null, assignedToId: null },
+        orderBy: { id: 'asc' },
+        take: qty,
+      });
+      if (seats.length < qty) {
+        throw new Error(`Kit checkout cancelled: only ${seats.length} of ${qty} free seat(s) available for license #${kl.licenseId}. Nothing was checked out.`);
+      }
+      for (const seat of seats) {
+        const claimed = await tx.licenseSeat.updateMany({
+          where: { id: seat.id, assetId: null, assignedToId: null },
+          data: { assignedToId: uid },
+        });
+        if (claimed.count !== 1) {
+          throw new Error('Kit checkout cancelled: a license seat was just assigned by someone else. Nothing was checked out.');
+        }
+        summary.push(`License seat #${seat.id}`);
+      }
     }
-  }
-  for (const ka of kit.accessories) {
-    const accessory = await prisma.accessory.findUnique({ where: { id: ka.accessoryId }, include: { checkouts: { where: { checkedInAt: null } } } });
-    if (!accessory) continue;
-    const remaining = accessory.qty - accessory.checkouts.reduce((s, c) => s + c.qty, 0);
-    const qty = Math.min(ka.qty, remaining);
-    if (qty > 0) {
-      await prisma.accessoryCheckout.create({ data: { accessoryId: ka.accessoryId, assignedToId: uid, qty, createdById: user.id, note: `Kit: ${kit.name}` } });
+
+    // Sort stock items by id so concurrent kit checkouts lock rows in the
+    // same order and cannot deadlock each other.
+    for (const ka of [...kit.accessories].sort((a, b) => a.accessoryId - b.accessoryId)) {
+      const qty = storedQty(ka.qty, `accessory #${ka.accessoryId}`);
+      await tx.$queryRaw`SELECT id FROM "Accessory" WHERE id = ${ka.accessoryId} FOR UPDATE`;
+      const accessory = await tx.accessory.findUnique({
+        where: { id: ka.accessoryId },
+        include: { checkouts: { where: { checkedInAt: null } } },
+      });
+      if (!accessory || accessory.deletedAt) {
+        throw new Error(`Kit checkout cancelled: accessory #${ka.accessoryId} no longer exists. Nothing was checked out.`);
+      }
+      const remaining = accessory.qty - accessory.checkouts.reduce((sum, c) => sum + c.qty, 0);
+      if (remaining < qty) {
+        throw new Error(`Kit checkout cancelled: only ${remaining} of ${qty} "${accessory.name}" available. Nothing was checked out.`);
+      }
+      await tx.accessoryCheckout.create({
+        data: { accessoryId: ka.accessoryId, assignedToId: uid, qty, createdById: user.id, note: `Kit: ${kit.name}` },
+      });
       summary.push(`Accessory ${accessory.name} × ${qty}`);
     }
-  }
-  for (const kc of kit.consumables) {
-    const consumable = await prisma.consumable.findUnique({ where: { id: kc.consumableId } });
-    if (!consumable) continue;
-    const qty = Math.min(kc.qty, consumable.qty);
-    if (qty > 0) {
-      await prisma.consumable.update({ where: { id: kc.consumableId }, data: { qty: consumable.qty - qty } });
-      await prisma.consumableAssignment.create({ data: { consumableId: kc.consumableId, assignedToId: uid, qty, createdById: user.id, note: `Kit: ${kit.name}` } });
-      summary.push(`Consumable ${consumable.name} × ${qty}`);
+
+    for (const kc of kit.consumables) {
+      const qty = storedQty(kc.qty, `consumable #${kc.consumableId}`);
+      const decremented = await tx.consumable.updateMany({
+        where: { id: kc.consumableId, deletedAt: null, qty: { gte: qty } },
+        data: { qty: { decrement: qty } },
+      });
+      if (decremented.count !== 1) {
+        throw new Error(`Kit checkout cancelled: not enough stock of consumable #${kc.consumableId} (need ${qty}). Nothing was checked out.`);
+      }
+      const consumable = await tx.consumable.findUnique({ where: { id: kc.consumableId } });
+      await tx.consumableAssignment.create({
+        data: { consumableId: kc.consumableId, assignedToId: uid, qty, createdById: user.id, note: `Kit: ${kit.name}` },
+      });
+      summary.push(`Consumable ${consumable?.name ?? `#${kc.consumableId}`} × ${qty}`);
     }
+
+    for (const kc of [...kit.components].sort((a, b) => a.componentId - b.componentId)) {
+      const qty = storedQty(kc.qty, `component #${kc.componentId}`);
+      if (!firstAssetId) {
+        throw new Error('Kit checkout cancelled: this kit contains components, which must be attached to an asset, but the kit has no model assets to attach them to. Add a model to the kit first. Nothing was checked out.');
+      }
+      await tx.$queryRaw`SELECT id FROM "Component" WHERE id = ${kc.componentId} FOR UPDATE`;
+      const component = await tx.component.findUnique({
+        where: { id: kc.componentId },
+        include: { assets: true },
+      });
+      if (!component || component.deletedAt) {
+        throw new Error(`Kit checkout cancelled: component #${kc.componentId} no longer exists. Nothing was checked out.`);
+      }
+      const used = component.assets.reduce((sum, a) => sum + a.qty, 0);
+      if (component.qty - used < qty) {
+        throw new Error(`Kit checkout cancelled: only ${component.qty - used} of ${qty} "${component.name}" available. Nothing was checked out.`);
+      }
+      const existing = component.assets.find((a) => a.assetId === firstAssetId);
+      await tx.componentAsset.upsert({
+        where: { componentId_assetId: { componentId: kc.componentId, assetId: firstAssetId } },
+        create: { componentId: kc.componentId, assetId: firstAssetId, qty },
+        update: { qty: (existing?.qty ?? 0) + qty },
+      });
+      summary.push(`Component ${component.name} × ${qty}`);
+    }
+
+    return { kitName: kit.name, summary, assetLogs, needsAcceptance };
+  });
+
+  for (const entry of result.assetLogs) {
+    await logAction({
+      userId: user.id, actionType: 'checkout', itemType: 'Asset', itemId: entry.id, itemLabel: entry.label,
+      targetType: 'User', targetId: uid, targetLabel: target.name, note: `Kit: ${result.kitName}`,
+    });
   }
-  await logAction({ userId: user.id, actionType: 'checkout', itemType: 'Kit', itemId: kitId, itemLabel: kit.name, targetType: 'User', targetId: uid, targetLabel: target?.name, note: summary.join('; ') });
+  await logAction({
+    userId: user.id, actionType: 'checkout', itemType: 'Kit', itemId: kitId, itemLabel: result.kitName,
+    targetType: 'User', targetId: uid, targetLabel: target.name, note: result.summary.join('; '),
+  });
+  await notifyCheckout({
+    toEmail: target.email ?? null, itemLabel: `Kit: ${result.kitName} (${result.summary.join('; ')})`,
+    targetName: target.name, needsAcceptance: result.needsAcceptance, note: `Kit checkout: ${result.kitName}`,
+  });
   revalidatePath('/kits');
   redirect(`/kits/${kitId}?checkedout=1`);
 }
@@ -572,13 +780,13 @@ async function scheduleNextOccurrence(m: {
   });
   if (existing) return existing;
   return prisma.maintenance.create({
-    data: {
-      assetId: m.assetId, typeId: m.typeId, title: m.title, supplierId: m.supplierId,
-      responsibleId: m.responsibleId ?? null, warrantyImprovement: m.warrantyImprovement ?? false, url: m.url ?? null,
-      startDate: nextStart, completionDate: null, cost: m.cost, repeat: m.repeat,
-      notes: [m.notes, `Recurring (${m.repeat}) — scheduled automatically after maintenance #${m.id} was completed.`].filter(Boolean).join('\n'),
-      createdById,
-    },
+      data: {
+        assetId: m.assetId, typeId: m.typeId, title: m.title, supplierId: m.supplierId,
+        responsibleId: m.responsibleId ?? null, warrantyImprovement: m.warrantyImprovement ?? false, url: m.url ?? null,
+        startDate: nextStart, completionDate: null, cost: m.cost, repeat: m.repeat,
+        notes: [m.notes, `Recurring (${m.repeat}) — scheduled automatically after maintenance #${m.id} was completed.`].filter(Boolean).join('\n'),
+        createdById,
+      },
   });
 }
 
@@ -728,10 +936,26 @@ export async function restoreUserAction(id: number) {
 export async function acceptItemAction(acceptanceId: number, formData: FormData) {
   const me = await getCurrentUser();
   if (!me) throw new Error('Unauthorized');
-  const acc = await prisma.checkoutAcceptance.findUnique({ where: { id: acceptanceId }, include: { asset: true } });
-  if (!acc || acc.assignedToId !== me.id) throw new Error('Not your acceptance');
   const signature = str(formData.get('signatureName'));
-  await prisma.checkoutAcceptance.update({ where: { id: acceptanceId }, data: { acceptedAt: new Date(), signatureName: signature } });
+  // State machine: only a *pending* acceptance (not accepted, not declined)
+  // for an asset still assigned to me can be accepted. The asset row lock
+  // serialises this against checkin/reassignment, so a stale acceptance can
+  // never act on an asset that has moved to someone else.
+  const acc = await prisma.$transaction(async (tx) => {
+    const row = await tx.checkoutAcceptance.findUnique({ where: { id: acceptanceId }, include: { asset: true } });
+    if (!row || row.assignedToId !== me.id) throw new Error('Not your acceptance');
+    await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${row.assetId} FOR UPDATE`;
+    const asset = await tx.asset.findUnique({ where: { id: row.assetId } });
+    const claimed = await tx.checkoutAcceptance.updateMany({
+      where: { id: acceptanceId, assignedToId: me.id, acceptedAt: null, declinedAt: null },
+      data: { acceptedAt: new Date(), signatureName: signature },
+    });
+    if (claimed.count !== 1) throw new Error('This acceptance has already been actioned.');
+    if (!asset || asset.assignedToId !== me.id) {
+      throw new Error('This item is no longer assigned to you, so it cannot be accepted.');
+    }
+    return row;
+  });
   await logAction({ userId: me.id, actionType: 'accept', itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, note: signature ? `Signed: ${signature}` : null });
   await notifyAcceptanceResult({ assetLabel: `${acc.asset.name} (${acc.asset.assetTag})`, userName: me.name, accepted: true });
   await fireWebhook('accept', { itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, targetLabel: me.name });
@@ -742,14 +966,28 @@ export async function acceptItemAction(acceptanceId: number, formData: FormData)
 export async function declineItemAction(acceptanceId: number) {
   const me = await getCurrentUser();
   if (!me) throw new Error('Unauthorized');
-  const acc = await prisma.checkoutAcceptance.findUnique({ where: { id: acceptanceId }, include: { asset: true } });
-  if (!acc || acc.assignedToId !== me.id) throw new Error('Not your acceptance');
-  await prisma.checkoutAcceptance.update({ where: { id: acceptanceId }, data: { declinedAt: new Date() } });
   const ready = await prisma.statusLabel.findFirst({ where: { name: { contains: 'Ready', mode: 'insensitive' } } })
     ?? await prisma.statusLabel.findFirst({ where: { type: 'deployable' } });
-  await prisma.asset.update({
-    where: { id: acc.assetId },
-    data: { assignedToId: null, checkoutToType: null, expectedCheckin: null, lastCheckinAt: new Date(), statusId: ready?.id ?? acc.asset.statusId },
+  // Same guards as accept, plus the auto-checkin only unassigns the asset
+  // while it is still assigned to me — a stale decline must never unassign
+  // an asset that now belongs to someone else.
+  const acc = await prisma.$transaction(async (tx) => {
+    const row = await tx.checkoutAcceptance.findUnique({ where: { id: acceptanceId }, include: { asset: true } });
+    if (!row || row.assignedToId !== me.id) throw new Error('Not your acceptance');
+    await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${row.assetId} FOR UPDATE`;
+    const claimed = await tx.checkoutAcceptance.updateMany({
+      where: { id: acceptanceId, assignedToId: me.id, acceptedAt: null, declinedAt: null },
+      data: { declinedAt: new Date() },
+    });
+    if (claimed.count !== 1) throw new Error('This acceptance has already been actioned.');
+    const unassigned = await tx.asset.updateMany({
+      where: { id: row.assetId, assignedToId: me.id },
+      data: { assignedToId: null, checkoutToType: null, expectedCheckin: null, lastCheckinAt: new Date(), statusId: ready?.id ?? row.asset.statusId },
+    });
+    if (unassigned.count !== 1) {
+      throw new Error('This item is no longer assigned to you, so it cannot be declined.');
+    }
+    return row;
   });
   await logAction({ userId: me.id, actionType: 'decline', itemType: 'Asset', itemId: acc.assetId, itemLabel: `${acc.asset.name} (${acc.asset.assetTag})`, note: 'Declined — auto checked in' });
   await notifyAcceptanceResult({ assetLabel: `${acc.asset.name} (${acc.asset.assetTag})`, userName: me.name, accepted: false });
@@ -762,11 +1000,14 @@ export async function createRequestAction(formData: FormData) {
   const me = await getCurrentUser();
   if (!me) throw new Error('Unauthorized');
   const itemType = String(formData.get('itemType') ?? 'asset');
+  if (!['asset', 'model', 'accessory', 'consumable', 'license'].includes(itemType)) {
+    throw new Error('Invalid item type');
+  }
   const itemId = parseIntOrNull(formData.get('itemId'));
   const itemName = str(formData.get('itemName')) ?? 'Item';
   const req = await prisma.assetRequest.create({
     data: {
-      itemType, itemId, itemName, qty: parseIntOrNull(formData.get('qty')) ?? 1, note: str(formData.get('note')), requestedById: me.id,
+      itemType, itemId, itemName, qty: positiveQty(formData), note: str(formData.get('note')), requestedById: me.id,
       startDate: parseDate(formData.get('startDate')), endDate: parseDate(formData.get('endDate')),
     },
   });
@@ -781,7 +1022,11 @@ export async function cancelRequestAction(id: number) {
   const req = await prisma.assetRequest.findUnique({ where: { id } });
   if (!req) throw new Error('Not found');
   if (req.requestedById !== me.id && !hasPermission(me, 'assets.checkout')) throw new Error('You can only cancel your own requests');
-  await prisma.assetRequest.update({ where: { id }, data: { status: 'canceled' } });
+  const canceled = await prisma.assetRequest.updateMany({
+    where: { id, status: 'pending' },
+    data: { status: 'canceled' },
+  });
+  if (canceled.count !== 1) throw new Error('Only a pending request can be canceled.');
   revalidatePath('/account/requests');
   revalidatePath('/admin/requests');
   redirect('/account/requests');
@@ -791,7 +1036,57 @@ export async function fulfilRequestAction(id: number) {
   const user = await requirePermission('assets.checkout');
   const req = await prisma.assetRequest.findUnique({ where: { id } });
   if (!req) throw new Error('Not found');
-  await prisma.assetRequest.update({ where: { id }, data: { status: 'fulfilled', fulfilledById: user.id } });
+  if (req.status !== 'pending') throw new Error('Only a pending request can be fulfilled.');
+  // Do not mark a request fulfilled when the requested item cannot actually
+  // be checked out; the checkout itself still happens on the checkout page
+  // this redirects to (asset/model) or via the module checkout screens.
+  if (req.itemId) {
+    if (req.itemType === 'asset') {
+      const asset = await prisma.asset.findUnique({ where: { id: req.itemId }, include: { status: true } });
+      if (!asset || asset.deletedAt || asset.assignedToId || asset.assignedLocationId || asset.assignedAssetId || asset.status.type !== 'deployable') {
+        throw new Error('The requested asset is not available for checkout, so the request was left pending.');
+      }
+    } else if (req.itemType === 'model') {
+      const available = await prisma.asset.count({
+        where: {
+          modelId: req.itemId, deletedAt: null,
+          assignedToId: null, assignedLocationId: null, assignedAssetId: null,
+          status: { type: 'deployable' },
+        },
+      });
+      if (available < req.qty) {
+        throw new Error(`Only ${available} deployable asset(s) of the requested model are available, so the request was left pending.`);
+      }
+    } else if (req.itemType === 'accessory') {
+      const accessory = await prisma.accessory.findUnique({
+        where: { id: req.itemId },
+        include: { checkouts: { where: { checkedInAt: null } } },
+      });
+      const remaining = accessory && !accessory.deletedAt
+        ? accessory.qty - accessory.checkouts.reduce((sum, c) => sum + c.qty, 0)
+        : 0;
+      if (remaining < req.qty) {
+        throw new Error('Not enough of the requested accessory is available, so the request was left pending.');
+      }
+    } else if (req.itemType === 'consumable') {
+      const consumable = await prisma.consumable.findUnique({ where: { id: req.itemId } });
+      if (!consumable || consumable.deletedAt || consumable.qty < req.qty) {
+        throw new Error('Not enough of the requested consumable is in stock, so the request was left pending.');
+      }
+    } else if (req.itemType === 'license') {
+      const freeSeats = await prisma.licenseSeat.count({
+        where: { licenseId: req.itemId, assetId: null, assignedToId: null },
+      });
+      if (freeSeats < req.qty) {
+        throw new Error('Not enough free license seats are available, so the request was left pending.');
+      }
+    }
+  }
+  const fulfilled = await prisma.assetRequest.updateMany({
+    where: { id, status: 'pending' },
+    data: { status: 'fulfilled', fulfilledById: user.id },
+  });
+  if (fulfilled.count !== 1) throw new Error('Only a pending request can be fulfilled.');
   await logAction({ userId: user.id, actionType: 'update', itemType: 'Request', itemId: id, itemLabel: req.itemName, note: 'Fulfilled' });
   revalidatePath('/admin/requests');
   if (req.itemType === 'asset' && req.itemId) redirect(`/hardware/${req.itemId}/checkout`);
@@ -801,7 +1096,11 @@ export async function fulfilRequestAction(id: number) {
 
 export async function cancelRequestAdminAction(id: number) {
   const user = await requirePermission('assets.checkout');
-  await prisma.assetRequest.update({ where: { id }, data: { status: 'canceled', fulfilledById: user.id } });
+  const canceled = await prisma.assetRequest.updateMany({
+    where: { id, status: 'pending' },
+    data: { status: 'canceled', fulfilledById: user.id },
+  });
+  if (canceled.count !== 1) throw new Error('Only a pending request can be canceled.');
   revalidatePath('/admin/requests');
   redirect('/admin/requests');
 }
