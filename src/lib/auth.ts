@@ -58,7 +58,9 @@ export async function getCurrentUser() {
   return user;
 }
 
-const MODULE_ACTIONS = ['view', 'create', 'edit', 'delete', 'checkout', 'checkin', 'audit', 'manage'];
+// A ".manage" key implies CRUD on its own module only — never checkout/checkin/audit,
+// which are separate grants. (Previously it expanded to every module action.)
+const MANAGE_ACTIONS = ['view', 'create', 'edit', 'delete'];
 
 /** Expand legacy/aggregate permission keys (e.g. "licenses.manage", "assets.update") into granular keys. */
 export function expandPermissions(raw: string[]): string[] {
@@ -66,13 +68,15 @@ export function expandPermissions(raw: string[]): string[] {
   for (const p of raw) {
     out.add(p);
     if (p === 'assets.update') out.add('assets.edit');
-    if (p === 'people.manage' || p === 'people.view') {
-      const mod = 'users';
-      for (const a of MODULE_ACTIONS) out.add(`${mod}.${a}`);
+    // Legacy alias: people.manage == users CRUD. people.view is view-only and must
+    // NOT expand to users.create/edit/delete (it previously granted full user admin).
+    if (p === 'people.manage') {
+      for (const a of MANAGE_ACTIONS) out.add(`users.${a}`);
     }
+    if (p === 'people.view') out.add('users.view');
     if (p.endsWith('.manage')) {
       const mod = p.slice(0, -'.manage'.length);
-      for (const a of MODULE_ACTIONS) out.add(`${mod}.${a}`);
+      for (const a of MANAGE_ACTIONS) out.add(`${mod}.${a}`);
     }
   }
   return [...out];
