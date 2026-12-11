@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { fmtDateTime } from '@/lib/utils';
 import { createApiTokenAction, revokeApiTokenAction } from '@/lib/actions/modules';
 import { NEW_API_TOKEN_COOKIE } from '@/lib/api-token-cookie';
@@ -10,8 +10,7 @@ import NewApiTokenFlash from '@/components/NewApiTokenFlash';
 export const dynamic = 'force-dynamic';
 
 export default async function ApiTokensPage() {
-  const me = await getCurrentUser();
-  if (!me) return null;
+  const me = await requirePermission('self.api_tokens');
   const created = (await cookies()).get(NEW_API_TOKEN_COOKIE)?.value;
   const tokens = await prisma.apiToken.findMany({ where: { userId: me.id }, orderBy: { createdAt: 'desc' } });
   return (

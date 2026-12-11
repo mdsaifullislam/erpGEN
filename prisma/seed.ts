@@ -57,7 +57,7 @@ async function main() {
         'kits.view', 'kits.create', 'kits.edit', 'kits.delete', 'kits.checkout',
         'maintenances.view', 'maintenances.create', 'maintenances.edit', 'maintenances.delete',
         'users.view', 'users.create', 'users.edit', 'users.delete',
-        'settings.manage', 'reports.view', 'import.run',
+        'settings.manage', 'reports.view', 'import.run', 'self.api_tokens',
       ],
     },
     {

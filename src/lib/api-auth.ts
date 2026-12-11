@@ -10,6 +10,10 @@ export async function apiUser(req: Request) {
   const row = await prisma.apiToken.findUnique({ where: { tokenHash }, include: { user: { include: { groups: { include: { group: true } } } } } });
   if (!row || row.user.deletedAt || !row.user.activated) return null;
   if (row.expiresAt && row.expiresAt < new Date()) return null;
+  // The owner must still hold self.api_tokens: revoking that permission kills
+  // existing tokens too, including any minted before token creation was gated.
+  // (Superadmins bypass via hasPermission, as everywhere else.)
+  if (!hasPermission(row.user, 'self.api_tokens')) return null;
   await prisma.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } }).catch(() => null);
   return row.user;
 }
