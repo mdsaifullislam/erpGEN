@@ -5,6 +5,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { error, reset } = await searchParams;
   const settings = await getSettings().catch(() => null);
   const siteName = settings?.site_name ?? 'erpGEN Asset Management';
+  // Demo credentials are only advertised on demo/dev instances, never in production.
+  const showDemoHint = process.env.DEMO_MODE === 'true' || process.env.NODE_ENV !== 'production';
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#ecf0f5] px-4">
       <div className="w-full max-w-sm">
@@ -36,7 +38,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </div>
             <button type="submit" className="btn btn-primary w-full justify-center">Login</button>
             <p className="text-sm text-center"><a className="link" href="/forgot-password">I forgot my password</a></p>
-            <p className="text-xs text-gray-400 text-center">Demo: admin / password</p>
+            {showDemoHint && <p className="text-xs text-gray-400 text-center">Demo: admin / password</p>}
           </div>
         </form>
       </div>

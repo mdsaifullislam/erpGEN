@@ -7,7 +7,14 @@ const d = (s: string) => new Date(s);
 const daysFromNow = (n: number) => new Date(Date.now() + n * 24 * 3600 * 1000);
 
 async function main() {
-  console.log('Seeding erpGEN demo data...');
+  // Demo data (seeded users sharing a known password, sample assets, …) is only
+  // created on demo/dev instances. In production the seed creates just the
+  // settings + permission groups and the first admin, whose password comes
+  // from ADMIN_PASSWORD. Set DEMO_MODE=true to force demo data anywhere,
+  // DEMO_MODE=false to force it off.
+  const demo = process.env.DEMO_MODE === 'true'
+    || (process.env.DEMO_MODE !== 'false' && process.env.NODE_ENV !== 'production');
+  console.log(demo ? 'Seeding erpGEN demo data...' : 'Seeding erpGEN production defaults (no demo data)...');
 
   // Settings
   const settings: Record<string, string> = {
@@ -41,7 +48,8 @@ async function main() {
     footer_text: 'erpGEN Asset Management — demo instance',
   };
   for (const [key, value] of Object.entries(settings)) {
-    await prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+    // Production re-seeds must not overwrite settings an admin has changed.
+    await prisma.setting.upsert({ where: { key }, update: demo ? { value } : {}, create: { key, value } });
   }
 
   // Groups
@@ -82,7 +90,15 @@ async function main() {
   }
 
   // Users
-  const pw = await bcrypt.hash('password', 10);
+  const existingAdmin = await prisma.user.findUnique({ where: { username: 'admin' } });
+  const adminPassword = demo ? 'password' : process.env.ADMIN_PASSWORD;
+  if (!existingAdmin && !adminPassword) {
+    throw new Error('ADMIN_PASSWORD must be set to create the first admin in production (or set DEMO_MODE=true for a demo instance)');
+  }
+  if (!demo && adminPassword && adminPassword.length < 8) {
+    throw new Error('ADMIN_PASSWORD must be at least 8 characters');
+  }
+  const pw = await bcrypt.hash(adminPassword ?? 'password', 10);
   const admin = await prisma.user.upsert({
     where: { username: 'admin' },
     update: {},
@@ -92,6 +108,11 @@ async function main() {
       employeeNum: 'EMP-0001', activated: true,
     },
   });
+
+  if (!demo) {
+    console.log('Production seed complete: settings, permission groups and admin ensured. No demo users or data created.');
+    return;
+  }
 
   // Reference data
   const companies = await Promise.all([

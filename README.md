@@ -14,11 +14,15 @@ maintenance; and report on everything.
 
 ## Demo login
 
-| Username | Password | Role |
-| --- | --- | --- |
-| `admin` | `password` | Superadmin |
+Demo data (15 seeded people, sample assets) is only created on demo/dev
+instances — `DEMO_MODE=true`, or any non-production `NODE_ENV`. On those
+instances every seeded user uses the password `password` (`admin` is the
+superadmin) and the login page shows the hint.
 
-Every seeded user (15 people) uses the password `password`.
+In production (`NODE_ENV=production`, no `DEMO_MODE`) the seed creates only
+settings, permission groups and the first admin, whose password comes from
+the `ADMIN_PASSWORD` environment variable. No demo users are created and no
+credentials are shown on the login page.
 
 ## Features
 
@@ -106,8 +110,10 @@ same Railway project and set these variables on the app service:
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | `${{erpgen-postgres.DATABASE_URL}}` — resolves to `postgresql://postgres:<pw>@postgres.railway.internal:5432/railway` (private network, no SSL needed) |
-| `SESSION_SECRET` | a long random string (signs session cookies) |
-| `RUN_SEED` | `true` for the **first deploy only** (seeds demo data incl. the `admin` / `password` login), then unset it |
+| `SESSION_SECRET` | **required, at least 32 characters** (signs session cookies; the app refuses to run in production without it) |
+| `RUN_SEED` | `true` for the **first deploy only**, then unset it. In production this seeds settings/groups + the first admin from `ADMIN_PASSWORD`; add `DEMO_MODE=true` only for a throwaway demo instance (seeds demo data incl. the `admin` / `password` login) |
+| `ADMIN_PASSWORD` | password for the first admin when seeding a fresh production database (ignored once the admin exists) |
+| `DEMO_MODE` | optional — `true` forces demo data + login hint, `false` forces them off; default is on outside production, off in production |
 | `HOSTNAME` | `0.0.0.0` (required so the standalone server binds on Railway) |
 | `APP_URL` | optional — public base URL for links in emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` | optional — email notifications (see Features); can also be set in Admin → Notifications |

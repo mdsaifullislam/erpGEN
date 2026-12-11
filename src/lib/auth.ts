@@ -4,7 +4,27 @@ import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
 
 export const SESSION_COOKIE = 'erpgen_session';
-const secret = new TextEncoder().encode(process.env.SESSION_SECRET || 'dev-secret-change-me');
+
+let cachedSecret: Uint8Array | null = null;
+
+/**
+ * Resolve the session signing secret lazily (so `next build` does not need it).
+ * In production a missing/short SESSION_SECRET is fatal: falling back to a
+ * known value would let anyone forge a superadmin session.
+ */
+export function getSessionSecret(): Uint8Array {
+  if (cachedSecret) return cachedSecret;
+  const value = process.env.SESSION_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    if (!value || value.length < 32) {
+      throw new Error('SESSION_SECRET must be set to at least 32 characters in production');
+    }
+    cachedSecret = new TextEncoder().encode(value);
+  } else {
+    cachedSecret = new TextEncoder().encode(value || 'dev-secret-change-me');
+  }
+  return cachedSecret;
+}
 
 export async function hashPassword(pw: string) {
   return bcrypt.hash(pw, 10);
@@ -18,7 +38,7 @@ export async function createSession(userId: number) {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(secret);
+    .sign(getSessionSecret());
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -39,7 +59,7 @@ export async function getSessionUserId(): Promise<number | null> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, getSessionSecret());
     return typeof payload.uid === 'number' ? payload.uid : null;
   } catch {
     return null;
