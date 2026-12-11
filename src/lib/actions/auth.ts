@@ -31,6 +31,30 @@ async function finishLogin(userId: number, username: string) {
   await logAction({ userId, actionType: 'login', itemType: 'User', itemId: userId, itemLabel: username });
 }
 
+/**
+ * Single exit point for every authenticated login path (local, LDAP, remote
+ * header). Enrolled users must pass the TOTP challenge; under the 'required'
+ * policy a not-yet-enrolled user gets only a pending-enrolment cookie — no
+ * full session is created until enrolment completes.
+ */
+async function loginGate(
+  user: { id: number; username: string; twoFactorEnabled: boolean; twoFactorSecret: string | null },
+  settings: Record<string, string>,
+): Promise<never> {
+  const twoFactorSetting = settings.two_factor_setting || 'optional';
+  const enrolled = user.twoFactorEnabled && !!user.twoFactorSecret;
+  if (enrolled && twoFactorSetting !== 'disabled') {
+    await setPendingTwoFactor(user.id);
+    redirect('/login/2fa');
+  }
+  if (twoFactorSetting === 'required' && !enrolled) {
+    await setPendingTwoFactor(user.id, '2fa-enrol');
+    redirect('/login/2fa-enrol');
+  }
+  await finishLogin(user.id, user.username);
+  redirect('/');
+}
+
 export async function loginAction(formData: FormData) {
   const login = String(formData.get('login') ?? '').trim();
   const password = String(formData.get('password') ?? '');
@@ -42,8 +66,7 @@ export async function loginAction(formData: FormData) {
     const ldapUser = await ldapAuthenticate(login, password);
     if (ldapUser && ldapUser.activated && !ldapUser.deletedAt) {
       await recordLoginAttempt(login, true);
-      await finishLogin(ldapUser.id, ldapUser.username);
-      redirect('/');
+      await loginGate(ldapUser, settings);
     }
   }
 
@@ -59,17 +82,7 @@ export async function loginAction(formData: FormData) {
     redirect('/login?error=invalid');
   }
   await recordLoginAttempt(login, true);
-
-  const twoFactorSetting = settings.two_factor_setting || 'optional';
-  if (user!.twoFactorEnabled && user!.twoFactorSecret && twoFactorSetting !== 'disabled') {
-    await setPendingTwoFactor(user!.id);
-    redirect('/login/2fa');
-  }
-  await finishLogin(user!.id, user!.username);
-  if (twoFactorSetting === 'required' && !user!.twoFactorEnabled) {
-    redirect('/account/2fa?required=1');
-  }
-  redirect('/');
+  await loginGate(user!, settings);
 }
 
 /** Remote (header) login: enabled in Admin → Security; the reverse proxy asserts the identity header. */
@@ -87,8 +100,7 @@ export async function remoteLoginAction() {
     redirect('/login?error=invalid');
   }
   await recordLoginAttempt(remoteUser!, true);
-  await finishLogin(user!.id, user!.username);
-  redirect('/');
+  await loginGate(user!, settings);
 }
 
 export async function logoutAction() {

@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
+import { getSetting } from './settings';
 
 export const SESSION_COOKIE = 'erpgen_session';
 const secret = new TextEncoder().encode(process.env.SESSION_SECRET || 'dev-secret-change-me');
@@ -55,6 +56,12 @@ export async function getCurrentUser() {
     where: { id: uid, deletedAt: null, activated: true },
     include: { groups: { include: { group: true } }, department: true, location: true, company: true },
   });
+  // Required-2FA policy: a session for a not-yet-enrolled user grants nothing
+  // (covers sessions issued before the policy was switched on). Enrolment
+  // resolves the user via the pending cookie / raw session id instead.
+  if (user && !(user.twoFactorEnabled && user.twoFactorSecret)) {
+    if ((await getSetting('two_factor_setting').catch(() => 'optional')) === 'required') return null;
+  }
   return user;
 }
 
