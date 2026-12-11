@@ -10,6 +10,7 @@ import { nextAssetTag, getSettings } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str, addMonths } from '../utils';
 import { storeFile, fileUrl } from '../files';
 import { notifyCheckout, notifyCheckin, fireWebhook } from '../mail';
+import { claimAssetCheckin } from '../checkin';
 
 /** If the form included an uploaded image file, store it in the DB and return its URL. */
 async function uploadedImageUrl(formData: FormData, assetId: number, userId: number): Promise<string | null> {
@@ -359,19 +360,13 @@ export async function checkinAssetAction(id: number, formData: FormData) {
   const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
   const fromEmail = asset.assignedTo?.email ?? null;
   const note = str(formData.get('note'));
-  await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
-  await prisma.asset.update({
-    where: { id },
-    data: {
-      assignedToId: null,
-      assignedLocationId: null,
-      assignedAssetId: null,
-      checkoutToType: null,
-      expectedCheckin: null,
-      lastCheckinAt: new Date(),
-      statusId: (await readyStatusId()) ?? asset.statusId,
-    },
-  });
+  // Conditional claim pinned to the assignment read above: if the asset was
+  // already checked in (and possibly re-checked-out to someone else) or
+  // deleted in between, nothing is written and no acceptance is removed.
+  const checkedIn = await claimAssetCheckin(asset, await readyStatusId());
+  if (!checkedIn) {
+    throw new Error('This asset is no longer checked out as shown (already checked in, reassigned, or deleted), so it was not checked in again.');
+  }
   await logAction({
     userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id,
     itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note,
@@ -493,14 +488,10 @@ export async function bulkCheckinAction(formData: FormData) {
     });
     if (!asset || (!asset.assignedToId && !asset.assignedLocationId && !asset.assignedAssetId)) continue;
     const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
-    await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
-    await prisma.asset.update({
-      where: { id },
-      data: {
-        assignedToId: null, assignedLocationId: null, assignedAssetId: null, checkoutToType: null,
-        expectedCheckin: null, lastCheckinAt: new Date(), statusId: readyId ?? asset.statusId,
-      },
-    });
+    // Same pinned claim as single checkin; assets whose assignment changed
+    // since the read (or that were deleted) are skipped, not unassigned.
+    const checkedIn = await claimAssetCheckin(asset, readyId);
+    if (!checkedIn) continue;
     count++;
     await logAction({ userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id, itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note: 'Bulk checkin' });
     await notifyCheckin({ toEmail: asset.assignedTo?.email ?? null, itemLabel: `${asset.name} (${asset.assetTag})`, targetName: fromLabel });
@@ -557,14 +548,12 @@ export async function quickCheckinAssetAction(id: number) {
   if (!asset) throw new Error('Asset not found');
   if (!asset.assignedToId && !asset.assignedLocationId && !asset.assignedAssetId) return; // already in
   const fromLabel = asset.assignedTo?.name ?? asset.assignedLocation?.name ?? asset.assignedAsset?.name ?? null;
-  await prisma.checkoutAcceptance.deleteMany({ where: { assetId: id, acceptedAt: null, declinedAt: null } });
-  await prisma.asset.update({
-    where: { id },
-    data: {
-      assignedToId: null, assignedLocationId: null, assignedAssetId: null, checkoutToType: null,
-      expectedCheckin: null, lastCheckinAt: new Date(), statusId: (await readyStatusId()) ?? asset.statusId,
-    },
-  });
+  // The "already in" guard above is only a stale read; the pinned claim is
+  // what decides, so a re-checkout in between is never unassigned here.
+  const checkedIn = await claimAssetCheckin(asset, await readyStatusId());
+  if (!checkedIn) {
+    throw new Error('This asset is no longer checked out as shown (already checked in, reassigned, or deleted), so it was not checked in again.');
+  }
   await logAction({
     userId: user.id, actionType: 'checkin', itemType: 'Asset', itemId: id,
     itemLabel: `${asset.name} (${asset.assetTag})`, targetType: 'User', targetLabel: fromLabel, note: 'Quick checkin',

@@ -214,11 +214,20 @@ export async function checkinSeatAction(seatId: number) {
   }
   const seat = await prisma.licenseSeat.findUnique({ where: { id: seatId }, include: { license: true, assignedTo: true, asset: true } });
   if (!seat) throw new Error('Seat not found');
+  // Pin the assignee read above: seat rows are reused, so "someone is
+  // assigned" would also match a seat that was checked in and re-assigned
+  // to someone else in between, freeing the new holder's seat. The OR
+  // keeps a seat that was already free from matching the pinned nulls.
   const freed = await prisma.licenseSeat.updateMany({
-    where: { id: seatId, OR: [{ assignedToId: { not: null } }, { assetId: { not: null } }] },
+    where: {
+      id: seatId,
+      assignedToId: seat.assignedToId,
+      assetId: seat.assetId,
+      OR: [{ assignedToId: { not: null } }, { assetId: { not: null } }],
+    },
     data: { assignedToId: null, assetId: null },
   });
-  if (freed.count !== 1) throw new Error('This seat is not assigned.');
+  if (freed.count !== 1) throw new Error('This seat is not assigned as shown (already checked in or reassigned), so it was not checked in again.');
   await logAction({
     userId: user.id, actionType: 'checkin', itemType: 'License', itemId: seat.licenseId, itemLabel: seat.license.name,
     targetLabel: seat.assignedTo?.name ?? seat.asset?.name ?? null,
