@@ -3,14 +3,23 @@ import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
 import { deleteMaintenanceAction, completeMaintenanceAction, bulkCompleteMaintenancesAction } from '@/lib/actions/modules';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import Pagination from '@/components/Pagination';
+import { parsePagination, paginate } from '@/lib/pagination';
 
 export const dynamic = 'force-dynamic';
 
-export default async function MaintenancesPage() {
+export default async function MaintenancesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string; pageSize?: string }>;
+}) {
+  const sp = await searchParams;
+  const meta = paginate(await prisma.maintenance.count(), parsePagination(sp));
   const items = await prisma.maintenance.findMany({
     include: { asset: true, type: true, supplier: true, responsible: true },
     orderBy: { createdAt: 'desc' },
-    take: 500,
+    skip: meta.skip,
+    take: meta.take,
   });
   return (
     <div>
@@ -26,13 +35,14 @@ export default async function MaintenancesPage() {
         <div className="card">
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th></th><th>Asset</th><th>Title</th><th>Type</th><th>Responsible</th><th>Supplier</th><th>Start</th><th>Expected</th><th>Completion</th><th>Repeats</th><th>Cost</th><th className="print-hide">Actions</th></tr></thead>
+            <caption className="sr-only">Asset maintenances</caption>
+              <thead><tr><th scope="col"><span className="sr-only">Select for bulk complete</span></th><th scope="col">Asset</th><th scope="col">Title</th><th scope="col">Type</th><th scope="col">Responsible</th><th scope="col">Supplier</th><th scope="col">Start</th><th scope="col">Expected</th><th scope="col">Completion</th><th scope="col">Repeats</th><th scope="col">Cost</th><th scope="col" className="print-hide">Actions</th></tr></thead>
               <tbody>
                 {items.map((m) => (
                   <tr key={m.id}>
-                    <td>{!m.completionDate && <input type="checkbox" name="ids" value={m.id} className="h-4 w-4" />}</td>
+                    <td>{!m.completionDate && <input type="checkbox" name="ids" value={m.id} className="h-4 w-4" aria-label={`Select maintenance ${m.title} for bulk complete`} />}</td>
                     <td><Link className="link" href={`/hardware/${m.asset.id}`}>{m.asset.assetTag} — {m.asset.name}</Link></td>
-                    <td>{m.title}{m.warrantyImprovement ? <span className="badge bg-[#00a65a] ml-1" title="Warranty improvement">Warranty +</span> : null}{m.url ? <> <a className="link" href={m.url} target="_blank" rel="noreferrer">🔗</a></> : null}</td>
+                    <td>{m.title}{m.warrantyImprovement ? <span className="badge bg-[#00a65a] ml-1" title="Warranty improvement">Warranty +</span> : null}{m.url ? <> <a className="link" href={m.url} target="_blank" rel="noreferrer" aria-label={`Open external link for ${m.title} (opens in a new tab)`}><span aria-hidden="true">🔗</span></a></> : null}</td>
                     <td>{m.type?.name ?? '—'}</td>
                     <td>{m.responsible?.name ?? '—'}</td>
                     <td>{m.supplier?.name ?? '—'}</td>
@@ -54,6 +64,7 @@ export default async function MaintenancesPage() {
               </tbody>
             </table>
           </div>
+          <Pagination basePath="/maintenances" label="Maintenances" meta={meta} params={{}} />
         </div>
       </form>
     </div>

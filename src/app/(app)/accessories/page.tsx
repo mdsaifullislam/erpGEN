@@ -2,18 +2,24 @@ import Link from 'next/link';
 import { prisma } from '@/lib/prisma';
 import { fmtDate, fmtMoney } from '@/lib/utils';
 import PageHeader, { CreateButton } from '@/components/PageHeader';
+import Pagination from '@/components/Pagination';
+import { parsePagination, paginate } from '@/lib/pagination';
 import { restoreAccessoryAction } from '@/lib/actions/modules';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ListPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string; error?: string }> }) {
-  const { q, filter, error } = await searchParams;
+export default async function ListPage({ searchParams }: { searchParams: Promise<{ q?: string; filter?: string; error?: string; page?: string; pageSize?: string }> }) {
+  const sp = await searchParams;
+  const { q, filter, error } = sp;
   const showDeleted = filter === 'deleted';
+  const where = { deletedAt: showDeleted ? { not: null } : null, ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}) };
+  const meta = paginate(await prisma.accessory.count({ where }), parsePagination(sp));
   const items = await prisma.accessory.findMany({
-    where: { deletedAt: showDeleted ? { not: null } : null, ...(q ? { name: { contains: q, mode: 'insensitive' as const } } : {}) },
+    where,
     include: { category: true, checkouts: true, location: true },
     orderBy: { id: 'desc' },
-    take: 500,
+    skip: meta.skip,
+    take: meta.take,
   });
   return (
     <div>
@@ -27,21 +33,23 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
         <a className={`btn btn-sm ${!showDeleted ? 'btn-primary' : 'btn-default'}`} href="?">All</a>
         <a className={`btn btn-sm ${showDeleted ? 'btn-primary' : 'btn-default'}`} href="?filter=deleted">Deleted</a>
       </div>
-      <form method="get" className="mb-3 flex gap-2">
+      <form method="get" className="mb-3 flex gap-2" role="search">
         {showDeleted && <input type="hidden" name="filter" value="deleted" />}
-        <input name="q" defaultValue={q ?? ''} placeholder="Search…" className="input max-w-xs" />
+        <input type="hidden" name="pageSize" value={meta.pageSize} />
+        <input name="q" defaultValue={q ?? ''} placeholder="Search…" aria-label="Search accessories" className="input max-w-xs" />
         <button className="btn btn-default" type="submit">Search</button>
       </form>
       <div className="card">
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>Name</th><th>Category</th><th>Model No.</th><th>Location</th><th>Purchase Date</th><th>Qty</th><th>Remaining</th><th>Purchase Cost</th><th className="print-hide">Actions</th></tr></thead>
+            <caption className="sr-only">Accessories</caption>
+            <thead><tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Model No.</th><th scope="col">Location</th><th scope="col">Purchase Date</th><th scope="col">Qty</th><th scope="col">Remaining</th><th scope="col">Purchase Cost</th><th scope="col" className="print-hide">Actions</th></tr></thead>
             <tbody>
               {items.map((i) => {
                 const remaining = i.qty - (i.checkouts?.filter((c) => !c.checkedInAt).reduce((s, c) => s + c.qty, 0) ?? 0);
                 return (
                   <tr key={i.id}>
-                    <td><Link className="link font-medium" href={`/accessories/${i.id}`}>{i.imageUrl ? <img src={i.imageUrl} alt="" className="inline h-8 w-8 object-cover rounded mr-2" /> : null}{i.name}</Link></td>
+                    <td><Link className="link font-medium" href={`/accessories/${i.id}`}>{i.imageUrl ? <img src={i.imageUrl} alt="" width={32} height={32} loading="lazy" className="inline h-8 w-8 object-cover rounded mr-2" /> : null}{i.name}</Link></td>
                     <td>{i.category?.name ?? '—'}</td>
                     <td>{(i as { modelNumber?: string | null }).modelNumber ?? '—'}</td>
                     <td>{i.location?.name ?? '—'}</td>
@@ -64,7 +72,7 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
             </tbody>
             <tfoot>
               <tr className="font-semibold bg-gray-50">
-                <td colSpan={5}>Totals ({items.length} items)</td>
+                <td colSpan={5}>Totals (this page: {items.length} of {meta.total} items)</td>
                 <td>{items.reduce((s, i) => s + i.qty, 0)}</td>
                 <td>{items.reduce((s, i) => s + (i.qty - (i.checkouts?.filter((c) => !c.checkedInAt).reduce((x, c) => x + c.qty, 0) ?? 0)), 0)}</td>
                 <td>{fmtMoney(items.reduce((s, i) => s + (i.purchaseCost ?? 0) * i.qty, 0))}</td>
@@ -73,6 +81,7 @@ export default async function ListPage({ searchParams }: { searchParams: Promise
             </tfoot>
           </table>
         </div>
+        <Pagination basePath="/accessories" label="Accessories" meta={meta} params={{ q, filter }} />
       </div>
     </div>
   );

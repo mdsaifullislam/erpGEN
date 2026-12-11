@@ -29,6 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen flex flex-col" data-theme={user.darkMode ? 'dark' : 'light'}>
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <div className="print-header">
         <div className="print-header-title">{settings.site_name}{settings.company_name ? ` — ${settings.company_name}` : ''}</div>
         <div className="print-header-meta">Printed by {user.name} · {new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
@@ -55,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           pendingRequests={pendingRequests}
           unaccepted={unaccepted}
         />
-        <main className="flex-1 p-4 md:p-6 min-w-0">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 md:p-6 min-w-0">{children}</main>
       </div>
       <footer className="text-center text-xs text-gray-500 py-3 print:hidden">{settings.footer_text}</footer>
       {settings.custom_footer_code ? <div dangerouslySetInnerHTML={{ __html: settings.custom_footer_code }} /> : null}

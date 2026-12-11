@@ -67,21 +67,21 @@ export default function TopBar({
         <a href={supportUrl} target="_blank" rel="noreferrer" className="px-2 py-1 hover:bg-[#367fa9] rounded text-sm" title="Support">❓ Support</a>
       )}
       <nav className="hidden xl:flex items-center gap-1 ml-2 text-[15px]">
-        <Link href="/hardware" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Assets">💻</Link>
-        <Link href="/licenses" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Licenses">🔑</Link>
-        <Link href="/accessories" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Accessories">🖱️</Link>
-        <Link href="/consumables" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Consumables">🧴</Link>
-        <Link href="/components" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Components">🧩</Link>
-        <Link href="/people" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Users">👥</Link>
+        <Link href="/hardware" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Assets" aria-label="Assets"><span aria-hidden="true">💻</span></Link>
+        <Link href="/licenses" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Licenses" aria-label="Licenses"><span aria-hidden="true">🔑</span></Link>
+        <Link href="/accessories" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Accessories" aria-label="Accessories"><span aria-hidden="true">🖱️</span></Link>
+        <Link href="/consumables" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Consumables" aria-label="Consumables"><span aria-hidden="true">🧴</span></Link>
+        <Link href="/components" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Components" aria-label="Components"><span aria-hidden="true">🧩</span></Link>
+        <Link href="/people" className="px-2 py-1 hover:bg-[#367fa9] rounded" title="Users" aria-label="Users"><span aria-hidden="true">👥</span></Link>
       </nav>
       {/* Omnibox: searches everything; an exact asset tag jumps straight to the asset. */}
       <form action="/search" method="get" className="hidden md:flex items-center ml-2">
-        <input name="q" placeholder="Search assets, people, licenses…" className="h-9 px-3 rounded-l text-sm text-gray-800 w-56 focus:outline-none" />
+        <input name="q" placeholder="Search assets, people, licenses…" aria-label="Search assets, people and licenses" className="h-9 px-3 rounded-l text-sm text-gray-800 w-56" />
         <button className="h-9 px-3 bg-[#367fa9] rounded-r text-sm" type="submit">Search</button>
       </form>
       <div className="flex-1" />
       <div className="relative" ref={create.ref}>
-        <button className="btn btn-sm bg-[#367fa9] text-white hover:bg-[#2f6d91]" onClick={() => create.setOpen(!create.open)}>
+        <button type="button" aria-haspopup="menu" aria-expanded={create.open} className="btn btn-sm bg-[#367fa9] text-white hover:bg-[#2f6d91]" onClick={() => create.setOpen(!create.open)}>
           Create New ▾
         </button>
         {create.open && (
@@ -102,8 +102,8 @@ export default function TopBar({
         )}
       </div>
       <div className="relative" ref={alerts.ref}>
-        <button className="relative px-2 py-1" onClick={() => alerts.setOpen(!alerts.open)} title="Notifications">
-          <span className="text-lg">🔔</span>
+        <button type="button" aria-haspopup="menu" aria-expanded={alerts.open} aria-label={notifications.length > 0 ? `Notifications, ${notifications.length} unread` : 'Notifications'} className="relative px-2 py-1" onClick={() => alerts.setOpen(!alerts.open)} title="Notifications">
+          <span aria-hidden="true" className="text-lg">🔔</span>
           {notifications.length > 0 && (
             <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] rounded-full px-1.5 py-0.5">{notifications.length > 99 ? '99+' : notifications.length}</span>
           )}
@@ -139,7 +139,7 @@ export default function TopBar({
         )}
       </div>
       <div className="relative" ref={userMenu.ref}>
-        <button className="flex items-center gap-2 px-2 py-1" onClick={() => userMenu.setOpen(!userMenu.open)}>
+        <button type="button" aria-haspopup="menu" aria-expanded={userMenu.open} aria-label={`Account menu for ${userName}`} className="flex items-center gap-2 px-2 py-1" onClick={() => userMenu.setOpen(!userMenu.open)}>
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/25 font-semibold">
             {userName.charAt(0).toUpperCase()}
           </span>
@@ -164,7 +164,7 @@ export default function TopBar({
           </div>
         )}
       </div>
-      <Link href="/admin" className="px-2 py-1 text-lg" title="Admin Settings">⚙️</Link>
+      <Link href="/admin" className="px-2 py-1 text-lg" title="Admin Settings" aria-label="Admin Settings"><span aria-hidden="true">⚙️</span></Link>
     </header>
   );
 }
