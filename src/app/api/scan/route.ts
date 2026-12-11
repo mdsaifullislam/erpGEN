@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, hasPermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,6 +8,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ found: false, error: 'Unauthorized' }, { status: 401 });
+  // Asset tags are sequential/predictable, so login alone would let any
+  // account enumerate inventory + assignees — require the module view gate.
+  if (!hasPermission(user, 'assets.view')) {
+    return NextResponse.json({ found: false, error: 'Forbidden' }, { status: 403 });
+  }
   const tag = new URL(req.url).searchParams.get('tag')?.trim() ?? '';
   if (!tag) return NextResponse.json({ found: false, error: 'Missing tag' }, { status: 400 });
 

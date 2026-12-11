@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, hasPermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +16,22 @@ export async function GET(req: Request) {
   const kind = sp.get('kind') ?? '';
   const value = (sp.get('value') ?? '').trim();
   const excludeId = parseInt(sp.get('excludeId') ?? '', 10);
+
+  // These checks serve create/edit forms and answer existence + label, so
+  // login alone would be an oracle (people, license keys, asset tags).
+  // Require the matching form permission per kind; unknown kinds default-deny.
+  const KIND_PERMISSIONS: Record<string, string[]> = {
+    assetTag: ['assets.view', 'assets.create', 'assets.edit'],
+    serial: ['assets.view', 'assets.create', 'assets.edit'],
+    licenseKey: ['licenses.create', 'licenses.edit'],
+    username: ['users.create', 'users.edit'],
+    email: ['users.create', 'users.edit'],
+  };
+  const allowed = KIND_PERMISSIONS[kind];
+  if (!allowed) return NextResponse.json({ exists: false }, { status: 400 });
+  if (!allowed.some((k) => hasPermission(user, k))) {
+    return NextResponse.json({ exists: false, error: 'Forbidden' }, { status: 403 });
+  }
   if (!value) return NextResponse.json({ exists: false });
 
   const notSelf = Number.isNaN(excludeId) ? {} : { id: { not: excludeId } };

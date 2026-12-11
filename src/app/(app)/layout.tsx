@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, hasPermission } from '@/lib/auth';
 import { getSettings } from '@/lib/settings';
 import { getNotifications } from '@/lib/notifications';
 import { prisma } from '@/lib/prisma';
@@ -15,14 +15,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!user) redirect('/login');
   const settings = await getSettings();
 
+  // Sidebar badges must not leak cross-module totals to accounts without the
+  // matching view permission (own unaccepted count stays ungated).
+  const canViewAssets = hasPermission(user, 'assets.view');
+  const canManageRequests = hasPermission(user, 'assets.checkout');
   const [assetCount, deployedCount, readyCount, pendingRequests, unaccepted, notifications] =
     await Promise.all([
-      prisma.asset.count({ where: { deletedAt: null } }),
-      prisma.asset.count({ where: { deletedAt: null, assignedToId: { not: null } } }),
-      prisma.asset.count({
-        where: { deletedAt: null, assignedToId: null, status: { type: 'deployable' } },
-      }),
-      prisma.assetRequest.count({ where: { status: 'pending' } }),
+      canViewAssets ? prisma.asset.count({ where: { deletedAt: null } }) : Promise.resolve(0),
+      canViewAssets
+        ? prisma.asset.count({ where: { deletedAt: null, assignedToId: { not: null } } })
+        : Promise.resolve(0),
+      canViewAssets
+        ? prisma.asset.count({
+            where: { deletedAt: null, assignedToId: null, status: { type: 'deployable' } },
+          })
+        : Promise.resolve(0),
+      canManageRequests
+        ? prisma.assetRequest.count({ where: { status: 'pending' } })
+        : Promise.resolve(0),
       prisma.checkoutAcceptance.count({ where: { assignedToId: user.id, acceptedAt: null, declinedAt: null } }),
       getNotifications(user),
     ]);

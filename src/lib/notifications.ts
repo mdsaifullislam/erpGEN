@@ -29,6 +29,14 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
   const dueHorizon = new Date(now.getTime() + dueWarnDays * DAY);
   const auditHorizon = new Date(now.getTime() + auditWarnDays * DAY);
   const canManageRequests = hasPermission(user, 'assets.checkout');
+  // Each notification class carries module data (assignee names, stock
+  // quantities, license names), so gate it behind the matching module view
+  // permission. Own acceptances stay ungated.
+  const canViewAssets = hasPermission(user, 'assets.view');
+  const canViewLicenses = hasPermission(user, 'licenses.view');
+  const canViewAccessories = hasPermission(user, 'accessories.view');
+  const canViewConsumables = hasPermission(user, 'consumables.view');
+  const canViewComponents = hasPermission(user, 'components.view');
 
   const [
     myAcceptances, pendingRequests, overdue, dueSoon, auditDue, accessories, consumables, components,
@@ -48,35 +56,51 @@ export async function getNotifications(user: CurrentUser): Promise<NotificationI
           take: 10,
         })
       : Promise.resolve([]),
-    prisma.asset.findMany({
-      where: { deletedAt: null, expectedCheckin: { not: null, lt: now }, assignedToId: { not: null } },
-      include: { assignedTo: true },
-      orderBy: { expectedCheckin: 'asc' },
-      take: 10,
-    }),
-    prisma.asset.findMany({
-      where: { deletedAt: null, expectedCheckin: { not: null, gte: now, lte: dueHorizon }, assignedToId: { not: null } },
-      include: { assignedTo: true },
-      orderBy: { expectedCheckin: 'asc' },
-      take: 10,
-    }),
-    prisma.asset.findMany({
-      where: { deletedAt: null, nextAuditDate: { not: null, lte: auditHorizon } },
-      orderBy: { nextAuditDate: 'asc' },
-      take: 10,
-    }),
-    prisma.accessory.findMany({ select: { id: true, name: true, qty: true, minQty: true, checkouts: { where: { checkedInAt: null }, select: { qty: true } } } }),
-    prisma.consumable.findMany({ select: { id: true, name: true, qty: true, minQty: true } }),
-    prisma.component.findMany({ select: { id: true, name: true, qty: true, minQty: true, assets: { select: { qty: true } } } }),
-    prisma.license.findMany({
-      where: { expirationDate: { not: null, lte: horizon30 } },
-      orderBy: { expirationDate: 'asc' },
-      take: 10,
-    }),
-    prisma.asset.findMany({
-      where: { deletedAt: null, purchaseDate: { not: null }, warrantyMonths: { not: null } },
-      select: { id: true, name: true, assetTag: true, purchaseDate: true, warrantyMonths: true },
-    }),
+    canViewAssets
+      ? prisma.asset.findMany({
+          where: { deletedAt: null, expectedCheckin: { not: null, lt: now }, assignedToId: { not: null } },
+          include: { assignedTo: true },
+          orderBy: { expectedCheckin: 'asc' },
+          take: 10,
+        })
+      : Promise.resolve([]),
+    canViewAssets
+      ? prisma.asset.findMany({
+          where: { deletedAt: null, expectedCheckin: { not: null, gte: now, lte: dueHorizon }, assignedToId: { not: null } },
+          include: { assignedTo: true },
+          orderBy: { expectedCheckin: 'asc' },
+          take: 10,
+        })
+      : Promise.resolve([]),
+    canViewAssets
+      ? prisma.asset.findMany({
+          where: { deletedAt: null, nextAuditDate: { not: null, lte: auditHorizon } },
+          orderBy: { nextAuditDate: 'asc' },
+          take: 10,
+        })
+      : Promise.resolve([]),
+    canViewAccessories
+      ? prisma.accessory.findMany({ select: { id: true, name: true, qty: true, minQty: true, checkouts: { where: { checkedInAt: null }, select: { qty: true } } } })
+      : Promise.resolve([]),
+    canViewConsumables
+      ? prisma.consumable.findMany({ select: { id: true, name: true, qty: true, minQty: true } })
+      : Promise.resolve([]),
+    canViewComponents
+      ? prisma.component.findMany({ select: { id: true, name: true, qty: true, minQty: true, assets: { select: { qty: true } } } })
+      : Promise.resolve([]),
+    canViewLicenses
+      ? prisma.license.findMany({
+          where: { expirationDate: { not: null, lte: horizon30 } },
+          orderBy: { expirationDate: 'asc' },
+          take: 10,
+        })
+      : Promise.resolve([]),
+    canViewAssets
+      ? prisma.asset.findMany({
+          where: { deletedAt: null, purchaseDate: { not: null }, warrantyMonths: { not: null } },
+          select: { id: true, name: true, assetTag: true, purchaseDate: true, warrantyMonths: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   const items: NotificationItem[] = [];
