@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { apiUser, unauthorized, forbidden, apiCan, apiIsAdmin } from '@/lib/api-auth';
 import { hashPassword } from '@/lib/auth';
+import { getSettings, passwordPolicyError } from '@/lib/settings';
 import { logAction } from '@/lib/log';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,15 @@ export async function POST(req: Request) {
   if (!body?.name || !body?.username || !body?.email) {
     return Response.json({ status: 'error', messages: 'name, username and email are required' }, { status: 422 });
   }
+  // No default password: an API-created account must be given an explicit
+  // password meeting the configured policy, never a published known value.
+  if (!body.password || typeof body.password !== 'string') {
+    return Response.json({ status: 'error', messages: 'password is required' }, { status: 422 });
+  }
+  const policyError = passwordPolicyError(body.password, await getSettings());
+  if (policyError) {
+    return Response.json({ status: 'error', messages: policyError }, { status: 422 });
+  }
   // Role assignment via the API is admin-only; creating a superadmin requires being one.
   const requestedRole = ['superadmin', 'admin', 'user'].includes(body.role) ? body.role : 'user';
   if (requestedRole !== 'user' && !apiIsAdmin(user)) return forbidden();
@@ -35,7 +45,7 @@ export async function POST(req: Request) {
       name: String(body.name),
       username: String(body.username),
       email: String(body.email),
-      passwordHash: await hashPassword(body.password ? String(body.password) : 'password'),
+      passwordHash: await hashPassword(body.password),
       role: requestedRole,
       jobTitle: body.job_title ?? null,
       phone: body.phone ?? null,

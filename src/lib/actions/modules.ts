@@ -11,6 +11,7 @@ import { setSetting, getSettings, passwordPolicyError } from '../settings';
 import { parseDate, parseFloatOrNull, parseIntOrNull, str } from '../utils';
 import { notifyCheckout, notifyAcceptanceResult, fireWebhook, sendMail } from '../mail';
 import { getExpiringItems, formatAlertsSummary } from '../alerts';
+import { NEW_API_TOKEN_COOKIE } from '../api-token-cookie';
 
 /* ---------------- Licenses ---------------- */
 
@@ -824,7 +825,6 @@ export async function saveSettingsAction(keys: string[], formData: FormData) {
   redirect('/admin?saved=1');
 }
 
-export const NEW_API_TOKEN_COOKIE = 'erpgen_new_api_token';
 const API_TOKEN_TTL_DAYS = 90;
 
 export async function createApiTokenAction(formData: FormData) {
@@ -845,6 +845,14 @@ export async function createApiTokenAction(formData: FormData) {
     maxAge: 120,
   });
   redirect('/account/api-tokens');
+}
+
+/** Clear the one-time token flash cookie after the tokens page displays it. */
+export async function clearNewApiTokenCookieAction() {
+  const me = await getCurrentUser();
+  if (!me) return;
+  const jar = await cookies();
+  jar.delete({ name: NEW_API_TOKEN_COOKIE, path: '/account/api-tokens' });
 }
 
 export async function revokeApiTokenAction(id: number) {

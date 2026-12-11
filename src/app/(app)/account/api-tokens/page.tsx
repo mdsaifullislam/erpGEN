@@ -1,9 +1,11 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { fmtDateTime } from '@/lib/utils';
-import { createApiTokenAction, revokeApiTokenAction, NEW_API_TOKEN_COOKIE } from '@/lib/actions/modules';
+import { createApiTokenAction, revokeApiTokenAction } from '@/lib/actions/modules';
+import { NEW_API_TOKEN_COOKIE } from '@/lib/api-token-cookie';
 import { cookies } from 'next/headers';
 import PageHeader from '@/components/PageHeader';
+import NewApiTokenFlash from '@/components/NewApiTokenFlash';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,13 +17,7 @@ export default async function ApiTokensPage() {
   return (
     <div>
       <PageHeader title="API Tokens" />
-      {created && (
-        <div className="bg-yellow-50 border border-yellow-300 rounded p-4 mb-4">
-          <p className="text-sm font-semibold mb-1">Your new token (shown once — copy it now):</p>
-          <code className="block bg-white border rounded px-3 py-2 font-mono text-sm break-all">{created}</code>
-          <p className="text-xs text-gray-500 mt-2">Use it as <code>Authorization: Bearer &lt;token&gt;</code> against /api/v1/hardware, /api/v1/licenses, /api/v1/accessories, /api/v1/users.</p>
-        </div>
-      )}
+      {created && <NewApiTokenFlash token={created} />}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
         <div className="card card-blue">
           <div className="card-header">Create Token</div>
