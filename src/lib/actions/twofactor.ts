@@ -6,63 +6,119 @@ import { createSession, getCurrentUser, getSessionUserId, requirePermission } fr
 import { logAction } from '../log';
 import { getSetting } from '../settings';
 import {
-  getPendingTwoFactorUserId, clearPendingTwoFactor, verifyTotp, newTotpSecret,
+  getPendingTwoFactor, clearPendingTwoFactor, verifyTotpStep, newTotpSecret,
   encryptTotpSecret, isEncryptedTotpSecret,
 } from '../twofactor';
 
-// Marker stored in LoginAttempt.userAgent so 2FA challenge attempts can be
-// throttled separately from password failures.
+// Markers stored in LoginAttempt.userAgent so 2FA code attempts can be
+// throttled separately from password failures, and consumed one-time
+// values (pending-token jtis, TOTP steps) recorded server-side.
 const CHALLENGE_MARKER = '2fa-challenge';
+const PROOF_MARKER = '2fa-proof';
+const CONSUMED_MARKER = '2fa-consumed';
 const CHALLENGE_MAX_FAILURES = 5;
 const CHALLENGE_WINDOW_MS = 15 * 60 * 1000;
 
-async function recordChallengeAttempt(username: string, successful: boolean) {
-  await prisma.loginAttempt.create({
-    data: { username, successful, userAgent: CHALLENGE_MARKER },
-  }).catch(() => undefined);
+/**
+ * Reserve one code-verification attempt BEFORE checking the code: under a
+ * per-account advisory lock, count recent failures and insert a provisional
+ * failure row. Parallel guesses therefore serialise on the reservation and
+ * cannot all slip under the cap; a correct code flips its row to success.
+ * Returns the attempt id, or null when throttled. Throws on DB error —
+ * callers fail closed.
+ */
+async function reserveCodeAttempt(username: string, marker: string): Promise<number | null> {
+  const windowStart = new Date(Date.now() - CHALLENGE_WINDOW_MS);
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${marker}:${username}`}))`;
+    const lastSuccess = await tx.loginAttempt.findFirst({
+      where: { username, successful: true, userAgent: marker, createdAt: { gte: windowStart } },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    const failures = await tx.loginAttempt.count({
+      where: {
+        username, successful: false, userAgent: marker,
+        createdAt: { gt: lastSuccess?.createdAt ?? windowStart },
+      },
+    });
+    if (failures >= CHALLENGE_MAX_FAILURES) return null;
+    const row = await tx.loginAttempt.create({
+      data: { username, successful: false, userAgent: marker },
+      select: { id: true },
+    });
+    return row.id;
+  });
 }
 
-/** Failures in the window since the last successful challenge. */
-async function recentChallengeFailures(username: string): Promise<number> {
-  const windowStart = new Date(Date.now() - CHALLENGE_WINDOW_MS);
-  const lastSuccess = await prisma.loginAttempt.findFirst({
-    where: { username, successful: true, userAgent: CHALLENGE_MARKER, createdAt: { gte: windowStart } },
-    orderBy: { createdAt: 'desc' },
-    select: { createdAt: true },
-  }).catch(() => null);
-  return prisma.loginAttempt.count({
-    where: {
-      username, successful: false, userAgent: CHALLENGE_MARKER,
-      createdAt: { gt: lastSuccess?.createdAt ?? windowStart },
-    },
-  }).catch(() => 0);
+async function markAttemptSuccess(attemptId: number) {
+  await prisma.loginAttempt.update({ where: { id: attemptId }, data: { successful: true } });
+}
+
+/**
+ * Consume a one-time value (pending-token jti or TOTP step) exactly once,
+ * server-side. Returns false on replay. Throws on DB error (fail closed).
+ */
+async function consumeOnce(key: string): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+    const existing = await tx.loginAttempt.findFirst({
+      where: { username: key, userAgent: CONSUMED_MARKER },
+      select: { id: true },
+    });
+    if (existing) return false;
+    await tx.loginAttempt.create({
+      data: { username: key, successful: true, userAgent: CONSUMED_MARKER },
+    });
+    return true;
+  });
 }
 
 /** Step 2 of login: verify the TOTP code for the pending user, then create the real session. */
 export async function verifyChallengeAction(formData: FormData) {
   const code = String(formData.get('code') ?? '');
-  const userId = await getPendingTwoFactorUserId();
-  if (!userId) redirect('/login');
-  const user = await prisma.user.findFirst({ where: { id: userId!, deletedAt: null, activated: true } });
+  const pending = await getPendingTwoFactor();
+  if (!pending) redirect('/login');
+  const user = await prisma.user.findFirst({ where: { id: pending!.uid, deletedAt: null, activated: true } });
   if (!user || !user.twoFactorSecret) {
     await clearPendingTwoFactor();
     redirect('/login');
   }
-  if ((await recentChallengeFailures(user!.username)) >= CHALLENGE_MAX_FAILURES) {
+  let attemptId: number | null = null;
+  try {
+    attemptId = await reserveCodeAttempt(user!.username, CHALLENGE_MARKER);
+  } catch {
+    attemptId = null; // fail closed: throttle store unavailable
+  }
+  if (attemptId === null) {
     await clearPendingTwoFactor();
     redirect('/login?error=throttled');
   }
-  if (!verifyTotp(user!.twoFactorSecret!, code)) {
-    await recordChallengeAttempt(user!.username, false);
+  const step = verifyTotpStep(user!.twoFactorSecret!, code);
+  if (step === null) {
     redirect('/login/2fa?error=invalid');
   }
-  await recordChallengeAttempt(user!.username, true);
+  // One-time consumption: neither the pending token nor this TOTP step may
+  // be replayed to mint another session.
+  let consumed = false;
+  try {
+    consumed = (await consumeOnce(`2fa-pending:${pending!.jti}`))
+      && (await consumeOnce(`2fa-step:${user!.id}:${step}`));
+  } catch {
+    consumed = false;
+  }
+  if (!consumed) {
+    await clearPendingTwoFactor();
+    redirect('/login');
+  }
+  await markAttemptSuccess(attemptId!).catch(() => undefined);
   await clearPendingTwoFactor();
-  await prisma.user.update({
-    where: { id: user!.id },
+  // Conditional update pinned to the secret we verified against, so a
+  // concurrent rotation is never overwritten by the legacy-plaintext upgrade.
+  await prisma.user.updateMany({
+    where: { id: user!.id, twoFactorSecret: user!.twoFactorSecret },
     data: {
       lastLoginAt: new Date(),
-      // Opportunistically upgrade a legacy plaintext secret to encrypted-at-rest.
       ...(isEncryptedTotpSecret(user!.twoFactorSecret!)
         ? {}
         : { twoFactorSecret: encryptTotpSecret(user!.twoFactorSecret!) }),
@@ -80,11 +136,42 @@ export async function verifyChallengeAction(formData: FormData) {
  * users under the required policy.
  */
 async function resolveEnrolmentUser() {
-  const pendingId = await getPendingTwoFactorUserId('2fa-enrol');
-  const uid = pendingId ?? (await getSessionUserId());
-  if (!uid) return { user: null, pending: false };
+  const pendingToken = await getPendingTwoFactor('2fa-enrol');
+  const uid = pendingToken?.uid ?? (await getSessionUserId());
+  if (!uid) return { user: null, pending: false, pendingJti: null as string | null };
   const user = await prisma.user.findFirst({ where: { id: uid, deletedAt: null, activated: true } });
-  return { user, pending: pendingId !== null };
+  return { user, pending: pendingToken !== null, pendingJti: pendingToken?.jti ?? null };
+}
+
+/**
+ * Verify a proof code (disable / re-enrol / confirm) with the same
+ * reserve-before-verify throttle and one-time step consumption as the
+ * login challenge. Returns false on wrong code, throttle, replay, or
+ * throttle-store failure (fail closed).
+ */
+async function verifyProofCode(
+  user: { id: number; username: string; twoFactorSecret: string | null },
+  code: string,
+): Promise<boolean> {
+  if (!user.twoFactorSecret) return false;
+  let attemptId: number | null = null;
+  try {
+    attemptId = await reserveCodeAttempt(user.username, PROOF_MARKER);
+  } catch {
+    return false;
+  }
+  if (attemptId === null) return false;
+  const step = verifyTotpStep(user.twoFactorSecret, code);
+  if (step === null) return false;
+  let consumed = false;
+  try {
+    consumed = await consumeOnce(`2fa-step:${user.id}:${step}`);
+  } catch {
+    consumed = false;
+  }
+  if (!consumed) return false;
+  await markAttemptSuccess(attemptId).catch(() => undefined);
+  return true;
 }
 
 function enrolReturnTo(formData: FormData | null, pending: boolean): string {
@@ -104,7 +191,7 @@ export async function startEnrolmentAction(formData: FormData) {
   const returnTo = enrolReturnTo(formData, pending);
   if (user!.twoFactorEnabled) {
     const code = String(formData.get('code') ?? '');
-    if (!user!.twoFactorSecret || !verifyTotp(user!.twoFactorSecret, code)) {
+    if (!(await verifyProofCode(user!, code))) {
       redirect(`${returnTo}?error=invalid`);
     }
   }
@@ -117,15 +204,17 @@ export async function startEnrolmentAction(formData: FormData) {
 }
 
 export async function confirmEnrolmentAction(formData: FormData) {
-  const { user, pending } = await resolveEnrolmentUser();
+  const { user, pending, pendingJti } = await resolveEnrolmentUser();
   if (!user) redirect('/login');
   const returnTo = enrolReturnTo(formData, pending);
   const code = String(formData.get('code') ?? '');
-  if (!user!.twoFactorSecret || !verifyTotp(user!.twoFactorSecret, code)) {
+  if (!(await verifyProofCode(user!, code))) {
     redirect(`${returnTo}?error=invalid`);
   }
-  await prisma.user.update({
-    where: { id: user!.id },
+  // Conditional on the exact secret verified above: a concurrent rotation
+  // (second tab/session) must not be silently enabled instead.
+  const updated = await prisma.user.updateMany({
+    where: { id: user!.id, twoFactorSecret: user!.twoFactorSecret },
     data: {
       twoFactorEnabled: true,
       ...(isEncryptedTotpSecret(user!.twoFactorSecret!)
@@ -133,10 +222,19 @@ export async function confirmEnrolmentAction(formData: FormData) {
         : { twoFactorSecret: encryptTotpSecret(user!.twoFactorSecret!) }),
     },
   });
+  if (updated.count !== 1) redirect(`${returnTo}?error=invalid`);
   await logAction({ userId: user!.id, actionType: 'update', itemType: 'User', itemId: user!.id, itemLabel: user!.username, note: '2FA enabled' });
   if (pending) {
-    // Mandatory enrolment finished — only now does the full session exist.
+    // Mandatory enrolment finished — consume the pending token exactly once
+    // before the full session exists, so it cannot be replayed.
+    let consumed = false;
+    try {
+      consumed = pendingJti !== null && (await consumeOnce(`2fa-pending:${pendingJti}`));
+    } catch {
+      consumed = false;
+    }
     await clearPendingTwoFactor();
+    if (!consumed) redirect('/login');
     await prisma.user.update({ where: { id: user!.id }, data: { lastLoginAt: new Date() } });
     await createSession(user!.id);
     redirect('/');
@@ -147,11 +245,11 @@ export async function confirmEnrolmentAction(formData: FormData) {
 export async function disableTwoFactorAction(formData: FormData) {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
-  if ((await getSetting('two_factor_setting').catch(() => 'optional')) === 'required') {
+  if ((await getSetting('two_factor_setting').catch(() => 'required')) === 'required') {
     redirect('/account/2fa?error=required');
   }
   const code = String(formData.get('code') ?? '');
-  if (!user!.twoFactorSecret || !verifyTotp(user!.twoFactorSecret, code)) {
+  if (!(await verifyProofCode(user!, code))) {
     redirect('/account/2fa?error=invalid');
   }
   await prisma.user.update({ where: { id: user!.id }, data: { twoFactorEnabled: false, twoFactorSecret: null } });

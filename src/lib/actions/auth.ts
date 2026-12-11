@@ -59,7 +59,7 @@ export async function loginAction(formData: FormData) {
   const login = String(formData.get('login') ?? '').trim();
   const password = String(formData.get('password') ?? '');
   if (!login || !password) redirect('/login?error=missing');
-  const settings = await getSettings().catch(() => ({} as Record<string, string>));
+  const settings = await getSettings().catch(() => ({ two_factor_setting: 'required' } as Record<string, string>));
 
   // Optional LDAP path first when enabled (falls back to local auth on failure).
   if (settings.ldap_enabled === '1') {
@@ -87,7 +87,7 @@ export async function loginAction(formData: FormData) {
 
 /** Remote (header) login: enabled in Admin → Security; the reverse proxy asserts the identity header. */
 export async function remoteLoginAction() {
-  const settings = await getSettings().catch(() => ({} as Record<string, string>));
+  const settings = await getSettings().catch(() => ({ two_factor_setting: 'required' } as Record<string, string>));
   if (settings.remote_user_login !== '1') redirect('/login');
   const h = await headers();
   const remoteUser = h.get('x-remote-user') ?? h.get('remote-user');

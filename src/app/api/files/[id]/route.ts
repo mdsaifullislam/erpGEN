@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getSessionUserId } from '@/lib/auth';
+import { getCurrentUser } from '@/lib/auth';
 import { logAction } from '@/lib/log';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/web
 
 /** Download/view an uploaded file stored in the database. Requires a signed-in session. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const uid = await getSessionUserId();
+  const uid = (await getCurrentUser())?.id;
   if (!uid) return new Response('Unauthorized', { status: 401 });
   const { id } = await params;
   const file = await prisma.uploadedFile.findUnique({ where: { id: parseInt(id, 10) } });
@@ -25,7 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const uid = await getSessionUserId();
+  const uid = (await getCurrentUser())?.id;
   if (!uid) return Response.json({ status: 'error', messages: 'Unauthorized' }, { status: 401 });
   const { id } = await params;
   const file = await prisma.uploadedFile.findUnique({ where: { id: parseInt(id, 10) } });

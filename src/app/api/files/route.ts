@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getSessionUserId } from '@/lib/auth';
+import { getCurrentUser } from '@/lib/auth';
 import { storeFile, fileUrl } from '@/lib/files';
 import { logAction } from '@/lib/log';
 
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /** Upload a file (multipart form: `file`, optional `assetId`). Stored in the database. */
 export async function POST(req: Request) {
-  const uid = await getSessionUserId();
+  const uid = (await getCurrentUser())?.id;
   if (!uid) return Response.json({ status: 'error', messages: 'Unauthorized' }, { status: 401 });
   const form = await req.formData().catch(() => null);
   const file = form?.get('file');

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'crypto';
 import { generateSecret, generateURI, generateSync, verifySync } from 'otplib';
 import QRCode from 'qrcode';
 import { cookies } from 'next/headers';
@@ -48,13 +48,24 @@ export function decryptTotpSecret(stored: string): string {
 }
 
 export function verifyTotp(storedSecret: string, token: string): boolean {
+  return verifyTotpStep(storedSecret, token) !== null;
+}
+
+/**
+ * Like verifyTotp, but returns the TOTP time-step the code belongs to so
+ * callers can record it as consumed — the same code must not be replayable
+ * across challenge / disable / re-enrol within its validity window.
+ */
+export function verifyTotpStep(storedSecret: string, token: string): number | null {
   const clean = token.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean)) return false;
+  if (!/^\d{6}$/.test(clean)) return null;
   try {
     const res = verifySync({ secret: decryptTotpSecret(storedSecret), token: clean });
-    return !!res.valid;
+    if (!res.valid) return null;
+    const delta = 'delta' in res && typeof res.delta === 'number' ? res.delta : 0;
+    return Math.floor(Date.now() / 30000) + delta;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -73,6 +84,7 @@ export type PendingStage = '2fa' | '2fa-enrol';
 export async function setPendingTwoFactor(userId: number, stage: PendingStage = '2fa') {
   const minutes = stage === '2fa-enrol' ? 15 : 5;
   const token = await new SignJWT({ uid: userId, stage })
+    .setJti(randomUUID())
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(`${minutes}m`)
@@ -85,16 +97,26 @@ export async function setPendingTwoFactor(userId: number, stage: PendingStage = 
   });
 }
 
-export async function getPendingTwoFactorUserId(stage: PendingStage = '2fa'): Promise<number | null> {
+export async function getPendingTwoFactor(
+  stage: PendingStage = '2fa',
+): Promise<{ uid: number; jti: string } | null> {
   const jar = await cookies();
   const token = jar.get(PENDING_2FA_COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret);
-    return payload.stage === stage && typeof payload.uid === 'number' ? payload.uid : null;
+    // jti is required: pending tokens are consumed server-side exactly once,
+    // so a captured cookie cannot be replayed after logout/session minting.
+    return payload.stage === stage && typeof payload.uid === 'number' && typeof payload.jti === 'string'
+      ? { uid: payload.uid, jti: payload.jti }
+      : null;
   } catch {
     return null;
   }
+}
+
+export async function getPendingTwoFactorUserId(stage: PendingStage = '2fa'): Promise<number | null> {
+  return (await getPendingTwoFactor(stage))?.uid ?? null;
 }
 
 export async function clearPendingTwoFactor() {

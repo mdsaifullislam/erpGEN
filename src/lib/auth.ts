@@ -60,7 +60,7 @@ export async function getCurrentUser() {
   // (covers sessions issued before the policy was switched on). Enrolment
   // resolves the user via the pending cookie / raw session id instead.
   if (user && !(user.twoFactorEnabled && user.twoFactorSecret)) {
-    if ((await getSetting('two_factor_setting').catch(() => 'optional')) === 'required') return null;
+    if ((await getSetting('two_factor_setting').catch(() => 'required')) === 'required') return null;
   }
   return user;
 }
